@@ -84,4 +84,211 @@ describe('ReqDriveStore integration', () => {
     expect(forced.effective_state).toBe('Done');
     expect(forced.verification_log[0].body).toContain('FORCED transition to Done');
   });
+
+  it('generates parent-scoped hierarchical IDs across epics and features', async () => {
+    const epic1 = await store.createItem({ type: 'epic', title: 'Core' });
+    const epic2 = await store.createItem({ type: 'epic', title: 'Billing' });
+    expect(epic1.id).toBe('EPIC-001');
+    expect(epic2.id).toBe('EPIC-002');
+
+    const feat1a = await store.createItem({
+      type: 'feature',
+      title: 'Auth',
+      parent: epic1.id,
+    });
+    const feat1b = await store.createItem({
+      type: 'feature',
+      title: 'Users',
+      parent: epic1.id,
+    });
+    const feat2a = await store.createItem({
+      type: 'feature',
+      title: 'Invoices',
+      parent: epic2.id,
+    });
+    expect(feat1a.id).toBe('FEAT-001-001');
+    expect(feat1b.id).toBe('FEAT-001-002');
+    expect(feat2a.id).toBe('FEAT-002-001');
+
+    const sub1a1 = await store.createItem({
+      type: 'subtask',
+      title: 'Login endpoint',
+      parent: feat1a.id,
+    });
+    const sub1a2 = await store.createItem({
+      type: 'subtask',
+      title: 'Refresh token',
+      parent: feat1a.id,
+    });
+    const sub1b1 = await store.createItem({
+      type: 'subtask',
+      title: 'Profile page',
+      parent: feat1b.id,
+    });
+    const sub2a1 = await store.createItem({
+      type: 'subtask',
+      title: 'PDF export',
+      parent: feat2a.id,
+    });
+
+    expect(sub1a1.id).toBe('SUB-001-001-001');
+    expect(sub1a2.id).toBe('SUB-001-001-002');
+    expect(sub1b1.id).toBe('SUB-001-002-001');
+    expect(sub2a1.id).toBe('SUB-002-001-001');
+
+    // Legacy flat feature ID under EPIC-001 resolves to SUB-001-<f>-<s>
+    const legacyFeatPath = path.join(
+      store.requirementsRoot,
+      'features',
+      'FEAT-005-legacy.md'
+    );
+    await fs.writeFile(
+      legacyFeatPath,
+      [
+        '---',
+        'id: FEAT-005',
+        'type: feature',
+        'title: Legacy Feature',
+        'parent: EPIC-001',
+        'state: Preparing',
+        'order: 50',
+        '---',
+        '',
+        '## Description',
+        'Legacy feature',
+        '',
+      ].join('\n'),
+      'utf8'
+    );
+    const subUnderLegacy = await store.createItem({
+      type: 'subtask',
+      title: 'Legacy child',
+      parent: 'FEAT-005',
+    });
+    expect(subUnderLegacy.id).toBe('SUB-001-005-001');
+  });
+
+  it('renumbers an item, renames its file, and updates parent and blocked_by references', async () => {
+    const epic = await store.createItem({ type: 'epic', title: 'Platform' });
+    const feat1 = await store.createItem({
+      type: 'feature',
+      title: 'API',
+      parent: epic.id,
+    });
+    const feat2 = await store.createItem({
+      type: 'feature',
+      title: 'UI',
+      parent: epic.id,
+      blocked_by: [feat1.id],
+    });
+    const sub1 = await store.createItem({
+      type: 'subtask',
+      title: 'Schema',
+      parent: feat1.id,
+    });
+    const sub2 = await store.createItem({
+      type: 'subtask',
+      title: 'Handler',
+      parent: feat1.id,
+      blocked_by: [sub1.id],
+    });
+
+    // Renumber feature and verify child parent + blocked_by updates
+    const featRes = await store.renumberItem(feat1.id, 'FEAT-001-010');
+    expect(featRes.oldId).toBe('FEAT-001-001');
+    expect(featRes.newId).toBe('FEAT-001-010');
+    expect(path.basename(featRes.newFilePath)).toBe('FEAT-001-010-api.md');
+    expect(featRes.updatedReferences).toEqual(
+      expect.arrayContaining([feat2.id, sub1.id, sub2.id])
+    );
+
+    await expect(fs.access(featRes.oldFilePath)).rejects.toThrow();
+    await expect(fs.access(featRes.newFilePath)).resolves.toBeUndefined();
+
+    expect((await store.getItem('FEAT-001-010'))?.title).toBe('API');
+    expect(await store.getItem('FEAT-001-001')).toBeUndefined();
+    expect((await store.getItem(sub1.id))?.parent).toBe('FEAT-001-010');
+    expect((await store.getItem(sub2.id))?.parent).toBe('FEAT-001-010');
+    expect((await store.getItem(feat2.id))?.blocked_by).toEqual(['FEAT-001-010']);
+
+    // Renumber subtask and verify blocked_by update
+    const subRes = await store.renumberItem(sub1.id, 'SUB-001-010-001');
+    expect(path.basename(subRes.newFilePath)).toBe('SUB-001-010-001-schema.md');
+    expect(subRes.updatedReferences).toEqual([sub2.id]);
+    expect((await store.getItem(sub2.id))?.blocked_by).toEqual(['SUB-001-010-001']);
+
+    // Validation passes cleanly
+    expect(await store.validate()).toEqual([]);
+
+    // Rejects colliding target ID or wrong type prefix
+    await expect(store.renumberItem(sub2.id, 'SUB-001-010-001')).rejects.toThrow(
+      /already exists/
+    );
+    await expect(store.renumberItem(sub2.id, 'FEAT-001-099')).rejects.toThrow(
+      /Invalid new ID/
+    );
+  });
+
+  it('detects duplicate IDs via validate() and resolves them via renumberItem --file', async () => {
+    const epic = await store.createItem({ type: 'epic', title: 'Collab' });
+    const feat = await store.createItem({
+      type: 'feature',
+      title: 'Sync',
+      parent: epic.id,
+    });
+    const sub1 = await store.createItem({
+      type: 'subtask',
+      title: 'Branch A task',
+      parent: feat.id,
+    });
+
+    // Simulate a same-feature collision merged from another branch
+    const dupePath = path.join(
+      store.requirementsRoot,
+      'subtasks',
+      `${sub1.id}-branch-b-task.md`
+    );
+    await fs.writeFile(
+      dupePath,
+      [
+        '---',
+        `id: ${sub1.id}`,
+        'type: subtask',
+        'title: Branch B task',
+        `parent: ${feat.id}`,
+        'state: Preparing',
+        'order: 20',
+        '---',
+        '',
+        '## Description',
+        'Created in parallel on another branch',
+        '',
+      ].join('\n'),
+      'utf8'
+    );
+
+    const issuesBefore = await store.validate();
+    expect(
+      issuesBefore.some(
+        (i) => i.level === 'error' && i.message.includes(`Duplicate item ID: ${sub1.id}`)
+      )
+    ).toBe(true);
+
+    // Ambiguous without filePath
+    await expect(store.renumberItem(sub1.id, 'SUB-001-001-002')).rejects.toThrow(
+      /Multiple files have ID/
+    );
+
+    // Disambiguated with filePath
+    const res = await store.renumberItem(sub1.id, 'SUB-001-001-002', {
+      filePath: dupePath,
+    });
+    expect(res.skippedReferenceRewrite).toBe(true);
+    expect(path.basename(res.newFilePath)).toBe('SUB-001-001-002-branch-b-task.md');
+
+    const issuesAfter = await store.validate();
+    expect(issuesAfter).toEqual([]);
+    expect((await store.getItem(sub1.id))?.title).toBe('Branch A task');
+    expect((await store.getItem('SUB-001-001-002'))?.title).toBe('Branch B task');
+  });
 });

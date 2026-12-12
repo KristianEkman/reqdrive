@@ -39,7 +39,7 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
     'get_item',
     'Get full details of a specific epic, feature, or subtask by ID.',
     {
-      id: z.string().describe('Item ID, e.g. EPIC-001, FEAT-001, SUB-001'),
+      id: z.string().describe('Item ID, e.g. EPIC-001, FEAT-001-001, SUB-001-001-001'),
     },
     async ({ id }) => {
       const item = await store.getItem(id);
@@ -249,6 +249,29 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
         const result = await gh.syncStore(store, {
           forceRefresh: true,
           applyMergeSync: apply_merge_sync,
+        });
+        return okJson(result);
+      } catch (err) {
+        return errText(err);
+      }
+    }
+  );
+
+  server.tool(
+    'renumber_item',
+    'Renumber an item to a new ID, renaming its file and updating parent and blocked_by references.',
+    {
+      old_id: z.string().min(1),
+      new_id: z.string().min(1),
+      file_path: z
+        .string()
+        .optional()
+        .describe('Specific file path when disambiguating a duplicate-ID collision'),
+    },
+    async ({ old_id, new_id, file_path }) => {
+      try {
+        const result = await store.renumberItem(old_id, new_id, {
+          filePath: file_path,
         });
         return okJson(result);
       } catch (err) {

@@ -444,6 +444,37 @@ program
   });
 
 program
+  .command('renumber <old-id> <new-id>')
+  .description('Rename an item ID, its file, and update all parent and blocked_by references')
+  .option('--file <path>', 'Target file path when resolving a duplicate-ID collision')
+  .option('--json', 'Output JSON')
+  .action(
+    async (
+      oldId: string,
+      newId: string,
+      opts: { file?: string; json?: boolean }
+    ) => {
+      const store = await ReqDriveStore.fromCwd();
+      const result = await store.renumberItem(oldId, newId, {
+        filePath: opts.file,
+      });
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+        return;
+      }
+      console.log(`Renumbered ${result.oldId} -> ${result.newId}`);
+      console.log(`  File: ${result.oldFilePath} -> ${result.newFilePath}`);
+      if (result.skippedReferenceRewrite) {
+        console.log(
+          `  Note: Other item(s) still share ${result.oldId}; review parent/blocked_by references manually.`
+        );
+      } else if (result.updatedReferences.length > 0) {
+        console.log(`  Updated references in: ${result.updatedReferences.join(', ')}`);
+      }
+    }
+  );
+
+program
   .command('validate')
   .description('Validate all requirement files for schema, parent, and dependency issues')
   .option('--json', 'Output JSON')
@@ -476,7 +507,7 @@ function printItemLine(item: ComputedItem) {
       : '';
   const parent = item.parent ? ` (${item.parent})` : '';
   console.log(
-    `${item.id.padEnd(9)} ${item.effective_state.padEnd(11)} ${item.title}${parent}${criteria}${blocked}`
+    `${item.id.padEnd(16)} ${item.effective_state.padEnd(11)} ${item.title}${parent}${criteria}${blocked}`
   );
 }
 

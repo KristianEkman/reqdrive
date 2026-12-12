@@ -167,17 +167,28 @@ export function checkStateTransition(
 export function validateItems(items: ReqItem[]): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   const byId = new Map<string, ReqItem>();
+  const byUpperId = new Map<string, ReqItem[]>();
 
   for (const item of items) {
-    if (byId.has(item.id)) {
-      issues.push({
-        level: 'error',
-        itemId: item.id,
-        filePath: item.filePath,
-        message: `Duplicate item ID: ${item.id}`,
-      });
-    }
+    const key = item.id.toUpperCase();
+    const list = byUpperId.get(key) ?? [];
+    list.push(item);
+    byUpperId.set(key, list);
     byId.set(item.id, item);
+  }
+
+  for (const [, dupes] of byUpperId) {
+    if (dupes.length > 1) {
+      const files = dupes.map((d) => d.filePath).join(', ');
+      for (const dupe of dupes.slice(1)) {
+        issues.push({
+          level: 'error',
+          itemId: dupe.id,
+          filePath: dupe.filePath,
+          message: `Duplicate item ID: ${dupe.id} (found in ${files})`,
+        });
+      }
+    }
   }
 
   for (const item of items) {

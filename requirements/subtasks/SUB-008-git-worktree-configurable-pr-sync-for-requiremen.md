@@ -1,0 +1,23 @@
+---
+id: SUB-008
+type: subtask
+title: Git worktree & configurable PR sync for requirement mutations
+parent: FEAT-002
+state: Preparing
+order: 30
+blocked_by:
+  - SUB-007
+created_at: 2026-12-12T04:00:31.423Z
+updated_at: 2026-12-12T04:00:31.423Z
+---
+
+## Description
+Add configurable defaultBranch and syncMode (local, direct-push, pr-auto-merge, pr-review) in .reqdrive.json. Execute non-local requirement mutations inside a temporary git worktree (pull default branch, edit item, commit, push branch/PR, clean up worktree) without disturbing the developer's active branch or dirty working tree.
+
+## Acceptance Criteria
+- [ ] .reqdrive.json supports defaultBranch and syncMode (local, direct-push, pr-auto-merge, pr-review)
+- [ ] Requirement mutations in non-local modes execute in a temporary git worktree without modifying the user's active branch or dirty working tree
+- [ ] pr-auto-merge and pr-review modes push a branch and open a PR returning immediately with the PR URL while detecting conflicts against the latest default branch
+- [ ] local mode preserves existing instant local file edits for solo developers
+
+## Verification Log

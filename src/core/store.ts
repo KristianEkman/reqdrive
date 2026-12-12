@@ -54,6 +54,19 @@ export interface MoveOptions {
   author?: string;
 }
 
+export interface RenumberOptions {
+  filePath?: string;
+}
+
+export interface RenumberResult {
+  oldId: string;
+  newId: string;
+  oldFilePath: string;
+  newFilePath: string;
+  updatedReferences: string[];
+  skippedReferenceRewrite?: boolean;
+}
+
 export class ReqDriveStore {
   public readonly repoRoot: string;
   public readonly requirementsRoot: string;
@@ -145,10 +158,96 @@ export class ReqDriveStore {
     );
   }
 
-  async nextId(type: ItemType, existingItems?: ReqItem[]): Promise<string> {
+  async nextId(
+    type: ItemType,
+    parentId?: string,
+    existingItems?: ReqItem[]
+  ): Promise<string> {
     const items = existingItems ?? (await this.loadRawItems());
-    const prefix = ID_PREFIX[type];
-    const regex = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+    const pad3 = (n: number) => String(n).padStart(3, '0');
+
+    if (type === 'epic') {
+      const regex = /^EPIC-(\d+)$/i;
+      let maxNum = 0;
+      for (const item of items) {
+        const m = item.id.match(regex);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (num > maxNum) maxNum = num;
+        }
+      }
+      return `EPIC-${pad3(maxNum + 1)}`;
+    }
+
+    if (type === 'feature') {
+      if (parentId) {
+        const epicMatch = parentId.match(/^EPIC-(\d+)$/i);
+        if (epicMatch) {
+          const epicNum = parseInt(epicMatch[1], 10);
+          const regex = /^FEAT-(\d+)-(\d+)$/i;
+          let maxNum = 0;
+          for (const item of items) {
+            const m = item.id.match(regex);
+            if (m && parseInt(m[1], 10) === epicNum) {
+              const num = parseInt(m[2], 10);
+              if (num > maxNum) maxNum = num;
+            }
+          }
+          return `FEAT-${pad3(epicNum)}-${pad3(maxNum + 1)}`;
+        }
+      }
+      const regex = /^FEAT-(\d+)$/i;
+      let maxNum = 0;
+      for (const item of items) {
+        const m = item.id.match(regex);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (num > maxNum) maxNum = num;
+        }
+      }
+      return `FEAT-${pad3(maxNum + 1)}`;
+    }
+
+    // type === 'subtask'
+    if (parentId) {
+      let epicNum: number | undefined;
+      let featNum: number | undefined;
+
+      const hierFeatMatch = parentId.match(/^FEAT-(\d+)-(\d+)$/i);
+      if (hierFeatMatch) {
+        epicNum = parseInt(hierFeatMatch[1], 10);
+        featNum = parseInt(hierFeatMatch[2], 10);
+      } else {
+        const legacyFeatMatch = parentId.match(/^FEAT-(\d+)$/i);
+        if (legacyFeatMatch) {
+          featNum = parseInt(legacyFeatMatch[1], 10);
+          const parentItem = items.find(
+            (i) => i.id.toUpperCase() === parentId.toUpperCase()
+          );
+          const parentEpicMatch = parentItem?.parent?.match(/^EPIC-(\d+)$/i);
+          epicNum = parentEpicMatch ? parseInt(parentEpicMatch[1], 10) : 0;
+        }
+      }
+
+      if (epicNum !== undefined && featNum !== undefined) {
+        const regex = /^SUB-(\d+)-(\d+)-(\d+)$/i;
+        let maxNum = 0;
+        for (const item of items) {
+          const m = item.id.match(regex);
+          if (
+            m &&
+            parseInt(m[1], 10) === epicNum &&
+            parseInt(m[2], 10) === featNum
+          ) {
+            const num = parseInt(m[3], 10);
+            if (num > maxNum) maxNum = num;
+          }
+        }
+        return `SUB-${pad3(epicNum)}-${pad3(featNum)}-${pad3(maxNum + 1)}`;
+      }
+    }
+
+    const regex = /^SUB-(\d+)$/i;
     let maxNum = 0;
     for (const item of items) {
       const m = item.id.match(regex);
@@ -157,7 +256,7 @@ export class ReqDriveStore {
         if (num > maxNum) maxNum = num;
       }
     }
-    return `${prefix}-${String(maxNum + 1).padStart(3, '0')}`;
+    return `SUB-${pad3(maxNum + 1)}`;
   }
 
   async createItem(input: CreateItemInput): Promise<ComputedItem> {
@@ -182,7 +281,7 @@ export class ReqDriveStore {
       }
     }
 
-    const id = await this.nextId(input.type, rawItems);
+    const id = await this.nextId(input.type, input.parent, rawItems);
     const blockedBy = input.blocked_by ?? [];
     for (const dep of blockedBy) {
       if (!byId.has(dep)) {
@@ -441,6 +540,149 @@ export class ReqDriveStore {
     return updated;
   }
 
+  async renumberItem(
+    oldId: string,
+    newId: string,
+    options: RenumberOptions = {}
+  ): Promise<RenumberResult> {
+    const trimmedNewId = newId.trim();
+    if (!trimmedNewId) {
+      throw new Error('New ID cannot be empty');
+    }
+
+    const rawItems = await this.loadRawItems();
+    const matches = rawItems.filter(
+      (i) => i.id.toUpperCase() === oldId.toUpperCase()
+    );
+    if (matches.length === 0) {
+      throw new Error(`Item ${oldId} not found`);
+    }
+
+    let target: ReqItem;
+    if (matches.length === 1) {
+      if (options.filePath) {
+        const resolved = path.resolve(this.repoRoot, options.filePath);
+        const abs = path.resolve(options.filePath);
+        const m = matches[0];
+        if (
+          m.filePath !== resolved &&
+          m.filePath !== abs &&
+          path.basename(m.filePath) !== options.filePath
+        ) {
+          throw new Error(
+            `File "${options.filePath}" does not match item ${oldId} (${m.filePath})`
+          );
+        }
+      }
+      target = matches[0];
+    } else {
+      if (!options.filePath) {
+        const fileList = matches.map((m) => `  - ${m.filePath}`).join('\n');
+        throw new Error(
+          `Multiple files have ID ${oldId}:\n${fileList}\nSpecify --file <path> to choose which file to renumber.`
+        );
+      }
+      const resolved = path.resolve(this.repoRoot, options.filePath);
+      const abs = path.resolve(options.filePath);
+      const found = matches.find(
+        (m) =>
+          m.filePath === resolved ||
+          m.filePath === abs ||
+          path.basename(m.filePath) === options.filePath
+      );
+      if (!found) {
+        throw new Error(
+          `No duplicate item with ID ${oldId} found at "${options.filePath}"`
+        );
+      }
+      target = found;
+    }
+
+    if (trimmedNewId.toUpperCase() === target.id.toUpperCase()) {
+      throw new Error(`New ID must differ from old ID (${target.id})`);
+    }
+
+    const expectedPrefix = ID_PREFIX[target.type];
+    if (!new RegExp(`^${expectedPrefix}-[A-Za-z0-9-]+$`, 'i').test(trimmedNewId)) {
+      throw new Error(
+        `Invalid new ID "${trimmedNewId}" for ${target.type}. Expected format starting with "${expectedPrefix}-".`
+      );
+    }
+
+    if (rawItems.some((i) => i.id.toUpperCase() === trimmedNewId.toUpperCase())) {
+      throw new Error(`Item ID ${trimmedNewId} already exists`);
+    }
+
+    const canonicalOldId = target.id;
+    const oldFilePath = target.filePath;
+    const dir = path.dirname(oldFilePath);
+    const oldBase = path.basename(oldFilePath);
+    const oldPrefixRegex = new RegExp(`^${escapeRegExp(canonicalOldId)}(?=-|\\.md$)`, 'i');
+    const newFileName = oldPrefixRegex.test(oldBase)
+      ? oldBase.replace(oldPrefixRegex, trimmedNewId)
+      : `${trimmedNewId}-${slugifyTitle(target.title)}.md`;
+    const newFilePath = path.join(dir, newFileName);
+
+    if (newFilePath !== oldFilePath && (await exists(newFilePath))) {
+      throw new Error(`Target file already exists: ${newFilePath}`);
+    }
+
+    const now = new Date().toISOString();
+    target.id = trimmedNewId;
+    target.filePath = newFilePath;
+    target.updated_at = now;
+    await this.writeItem(target);
+    if (newFilePath !== oldFilePath) {
+      await fs.unlink(oldFilePath);
+    }
+
+    const updatedReferences: string[] = [];
+    const skippedReferenceRewrite = matches.length > 1;
+    if (!skippedReferenceRewrite) {
+      for (const item of rawItems) {
+        if (item === target) continue;
+        let changed = false;
+        if (
+          item.parent &&
+          item.parent.toUpperCase() === canonicalOldId.toUpperCase()
+        ) {
+          item.parent = trimmedNewId;
+          changed = true;
+        }
+        if (
+          item.blocked_by.some(
+            (dep) => dep.toUpperCase() === canonicalOldId.toUpperCase()
+          )
+        ) {
+          item.blocked_by = Array.from(
+            new Set(
+              item.blocked_by.map((dep) =>
+                dep.toUpperCase() === canonicalOldId.toUpperCase()
+                  ? trimmedNewId
+                  : dep
+              )
+            )
+          );
+          changed = true;
+        }
+        if (changed) {
+          item.updated_at = now;
+          await this.writeItem(item);
+          updatedReferences.push(item.id);
+        }
+      }
+    }
+
+    return {
+      oldId: canonicalOldId,
+      newId: trimmedNewId,
+      oldFilePath,
+      newFilePath,
+      updatedReferences,
+      ...(skippedReferenceRewrite ? { skippedReferenceRewrite: true } : {}),
+    };
+  }
+
   async validate(): Promise<ValidationIssue[]> {
     const rawItems = await this.loadRawItems();
     return validateItems(rawItems);
@@ -455,6 +697,10 @@ export class ReqDriveStore {
 
 export function formatTimestamp(date: Date): string {
   return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 async function exists(p: string): Promise<boolean> {
