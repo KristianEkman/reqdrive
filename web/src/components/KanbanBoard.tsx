@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { CheckSquare, AlertCircle } from 'lucide-react';
 import { BlockedMerge, ComputedItem, ITEM_STATES, ItemState, PRInfo } from '../types';
-import { AssigneeBadge, BlockedBadge, PrBadge, TypeBadge } from './Badges';
+import { AssigneeBadge, AssignMeButton, BlockedBadge, PrBadge, TypeBadge } from './Badges';
 
 interface KanbanBoardProps {
   items: ComputedItem[];
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
   blockedMerges: BlockedMerge[];
+  currentUser?: string;
+  assigningIds: Set<string>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onAssignToMe: (id: string) => void;
   onMove: (id: string, targetState: ItemState) => void;
 }
 
@@ -25,8 +28,11 @@ export function KanbanBoard({
   allItems,
   prs,
   blockedMerges,
+  currentUser,
+  assigningIds,
   selectedId,
   onSelect,
+  onAssignToMe,
   onMove,
 }: KanbanBoardProps) {
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -115,6 +121,16 @@ export function KanbanBoard({
                     )}
 
                     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      {item.type === 'subtask' && (
+                        <AssignMeButton
+                          itemId={item.id}
+                          itemTitle={item.title}
+                          currentUser={currentUser}
+                          assignee={item.assignee}
+                          busy={assigningIds.has(item.id)}
+                          onAssign={onAssignToMe}
+                        />
+                      )}
                       <AssigneeBadge assignee={item.assignee} />
                       {totalCrit > 0 && (
                         <span

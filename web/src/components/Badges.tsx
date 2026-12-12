@@ -11,6 +11,7 @@ import {
   Box,
   CheckSquare,
   User,
+  UserPlus,
   XCircle,
 } from 'lucide-react';
 import { ItemState, ItemType, PRInfo } from '../types';
@@ -126,8 +127,46 @@ export function AssigneeBadge({ assignee }: { assignee?: string }) {
       className="inline-flex items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300"
       title={`Assigned to ${assignee}`}
     >
-      <User className="h-3 w-3" />
+      <User className="h-3 w-3" aria-hidden="true" />
       {assignee}
     </span>
+  );
+}
+
+export function AssignMeButton({
+  itemId,
+  itemTitle,
+  currentUser,
+  assignee,
+  busy,
+  onAssign,
+}: {
+  itemId: string;
+  itemTitle: string;
+  currentUser?: string;
+  assignee?: string;
+  busy?: boolean;
+  onAssign: (id: string) => void;
+}) {
+  const normalizedUser = currentUser?.trim();
+  if (!normalizedUser) return null;
+  if (assignee?.trim().toLowerCase() === normalizedUser.toLowerCase()) return null;
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation();
+        onAssign(itemId);
+      }}
+      onDragStart={(e) => e.stopPropagation()}
+      aria-label={`Assign me to ${itemId}: ${itemTitle}`}
+      title={`Assign ${itemId} to ${normalizedUser}`}
+      className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700 transition-[background-color,border-color,transform] hover:border-blue-500/50 hover:bg-blue-500/20 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-60 dark:text-blue-300"
+    >
+      <UserPlus className="h-3 w-3" aria-hidden="true" />
+      {busy ? 'Assigning…' : 'Assign me'}
+    </button>
   );
 }

@@ -36,6 +36,7 @@ export function App() {
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [readyOnly, setReadyOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [assigningIds, setAssigningIds] = useState<Set<string>>(() => new Set());
 
   const [createModal, setCreateModal] = useState<{
     open: boolean;
@@ -136,6 +137,33 @@ export function App() {
       showToast(err instanceof Error ? err.message : String(err), 'error');
     }
   };
+
+  const handleAssignToMe = useCallback(
+    async (id: string) => {
+      const currentUser = state?.currentUser?.trim();
+      if (!currentUser) return;
+      setAssigningIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      try {
+        await api.updateItem(id, { assignee: currentUser });
+        await loadState();
+        showToast(`Assigned ${id} to ${currentUser}`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      } finally {
+        setAssigningIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [state?.currentUser, loadState, showToast]
+  );
 
   const allItems = state?.items ?? [];
   const epics = useMemo(() => allItems.filter((i) => i.type === 'epic'), [allItems]);
@@ -375,8 +403,11 @@ export function App() {
             allItems={allItems}
             prs={state?.prs ?? {}}
             blockedMerges={state?.blockedMerges ?? []}
+            currentUser={state?.currentUser}
+            assigningIds={assigningIds}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onAssignToMe={(id) => void handleAssignToMe(id)}
             onCreateChild={(type, parent) =>
               setCreateModal({ open: true, type, parent })
             }
@@ -387,8 +418,11 @@ export function App() {
             allItems={allItems}
             prs={state?.prs ?? {}}
             blockedMerges={state?.blockedMerges ?? []}
+            currentUser={state?.currentUser}
+            assigningIds={assigningIds}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onAssignToMe={(id) => void handleAssignToMe(id)}
             onMove={(id, target) => void handleMove(id, target)}
           />
         )}

@@ -7,15 +7,18 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { BlockedMerge, ComputedItem, ItemType, PRInfo } from '../types';
-import { AssigneeBadge, BlockedBadge, PrBadge, StateBadge, TypeBadge } from './Badges';
+import { AssigneeBadge, AssignMeButton, BlockedBadge, PrBadge, StateBadge, TypeBadge } from './Badges';
 
 interface TreeViewProps {
   items: ComputedItem[];
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
   blockedMerges: BlockedMerge[];
+  currentUser?: string;
+  assigningIds: Set<string>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onAssignToMe: (id: string) => void;
   onCreateChild: (type: ItemType, parentId?: string) => void;
 }
 
@@ -24,8 +27,11 @@ export function TreeView({
   allItems,
   prs,
   blockedMerges,
+  currentUser,
+  assigningIds,
   selectedId,
   onSelect,
+  onAssignToMe,
   onCreateChild,
 }: TreeViewProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -132,6 +138,14 @@ export function TreeView({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <AssignMeButton
+            itemId={sub.id}
+            itemTitle={sub.title}
+            currentUser={currentUser}
+            assignee={sub.assignee}
+            busy={assigningIds.has(sub.id)}
+            onAssign={onAssignToMe}
+          />
           <AssigneeBadge assignee={sub.assignee} />
           {sub.prs.map((url) => (
             <PrBadge key={url} url={url} info={prs[url]} />

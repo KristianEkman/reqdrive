@@ -3,13 +3,14 @@ id: SUB-1-2-4
 type: subtask
 title: GitHub Actions CI validation & UI pending-PR indicators
 parent: FEAT-1-2
-state: Preparing
+state: Todo
 order: 40
+assignee: kristianekman
 blocked_by:
   - SUB-1-2-1
   - SUB-1-2-3
 created_at: 2026-12-12T04:00:31.577Z
-updated_at: 2026-12-12T04:48:13.953Z
+updated_at: 2026-12-12T05:23:36.875Z
 ---
 
 ## Description
