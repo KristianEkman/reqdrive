@@ -164,7 +164,6 @@ export class ReqDriveStore {
     existingItems?: ReqItem[]
   ): Promise<string> {
     const items = existingItems ?? (await this.loadRawItems());
-    const pad3 = (n: number) => String(n).padStart(3, '0');
 
     if (type === 'epic') {
       const regex = /^EPIC-(\d+)$/i;
@@ -176,7 +175,7 @@ export class ReqDriveStore {
           if (num > maxNum) maxNum = num;
         }
       }
-      return `EPIC-${pad3(maxNum + 1)}`;
+      return `EPIC-${maxNum + 1}`;
     }
 
     if (type === 'feature') {
@@ -193,7 +192,7 @@ export class ReqDriveStore {
               if (num > maxNum) maxNum = num;
             }
           }
-          return `FEAT-${pad3(epicNum)}-${pad3(maxNum + 1)}`;
+          return `FEAT-${epicNum}-${maxNum + 1}`;
         }
       }
       const regex = /^FEAT-(\d+)$/i;
@@ -205,7 +204,7 @@ export class ReqDriveStore {
           if (num > maxNum) maxNum = num;
         }
       }
-      return `FEAT-${pad3(maxNum + 1)}`;
+      return `FEAT-${maxNum + 1}`;
     }
 
     // type === 'subtask'
@@ -243,7 +242,7 @@ export class ReqDriveStore {
             if (num > maxNum) maxNum = num;
           }
         }
-        return `SUB-${pad3(epicNum)}-${pad3(featNum)}-${pad3(maxNum + 1)}`;
+        return `SUB-${epicNum}-${featNum}-${maxNum + 1}`;
       }
     }
 
@@ -256,7 +255,7 @@ export class ReqDriveStore {
         if (num > maxNum) maxNum = num;
       }
     }
-    return `SUB-${pad3(maxNum + 1)}`;
+    return `SUB-${maxNum + 1}`;
   }
 
   async createItem(input: CreateItemInput): Promise<ComputedItem> {

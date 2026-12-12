@@ -1,12 +1,12 @@
 ---
-id: SUB-007
+id: SUB-1-2-2
 type: subtask
 title: Assignee ownership, git author defaults & filtering
-parent: FEAT-002
+parent: FEAT-1-2
 state: Todo
 order: 20
 created_at: 2026-12-12T04:00:31.268Z
-updated_at: 2026-12-12T04:43:52.051Z
+updated_at: 2026-12-12T04:48:13.661Z
 ---
 
 ## Description

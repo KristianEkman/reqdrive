@@ -88,8 +88,8 @@ describe('ReqDriveStore integration', () => {
   it('generates parent-scoped hierarchical IDs across epics and features', async () => {
     const epic1 = await store.createItem({ type: 'epic', title: 'Core' });
     const epic2 = await store.createItem({ type: 'epic', title: 'Billing' });
-    expect(epic1.id).toBe('EPIC-001');
-    expect(epic2.id).toBe('EPIC-002');
+    expect(epic1.id).toBe('EPIC-1');
+    expect(epic2.id).toBe('EPIC-2');
 
     const feat1a = await store.createItem({
       type: 'feature',
@@ -106,9 +106,9 @@ describe('ReqDriveStore integration', () => {
       title: 'Invoices',
       parent: epic2.id,
     });
-    expect(feat1a.id).toBe('FEAT-001-001');
-    expect(feat1b.id).toBe('FEAT-001-002');
-    expect(feat2a.id).toBe('FEAT-002-001');
+    expect(feat1a.id).toBe('FEAT-1-1');
+    expect(feat1b.id).toBe('FEAT-1-2');
+    expect(feat2a.id).toBe('FEAT-2-1');
 
     const sub1a1 = await store.createItem({
       type: 'subtask',
@@ -131,12 +131,12 @@ describe('ReqDriveStore integration', () => {
       parent: feat2a.id,
     });
 
-    expect(sub1a1.id).toBe('SUB-001-001-001');
-    expect(sub1a2.id).toBe('SUB-001-001-002');
-    expect(sub1b1.id).toBe('SUB-001-002-001');
-    expect(sub2a1.id).toBe('SUB-002-001-001');
+    expect(sub1a1.id).toBe('SUB-1-1-1');
+    expect(sub1a2.id).toBe('SUB-1-1-2');
+    expect(sub1b1.id).toBe('SUB-1-2-1');
+    expect(sub2a1.id).toBe('SUB-2-1-1');
 
-    // Legacy flat feature ID under EPIC-001 resolves to SUB-001-<f>-<s>
+    // Legacy flat feature ID under EPIC-1 resolves to SUB-1-<f>-<s>
     const legacyFeatPath = path.join(
       store.requirementsRoot,
       'features',
@@ -149,7 +149,7 @@ describe('ReqDriveStore integration', () => {
         'id: FEAT-005',
         'type: feature',
         'title: Legacy Feature',
-        'parent: EPIC-001',
+        'parent: EPIC-1',
         'state: Preparing',
         'order: 50',
         '---',
@@ -165,7 +165,7 @@ describe('ReqDriveStore integration', () => {
       title: 'Legacy child',
       parent: 'FEAT-005',
     });
-    expect(subUnderLegacy.id).toBe('SUB-001-005-001');
+    expect(subUnderLegacy.id).toBe('SUB-1-5-1');
   });
 
   it('renumbers an item, renames its file, and updates parent and blocked_by references', async () => {
@@ -194,10 +194,10 @@ describe('ReqDriveStore integration', () => {
     });
 
     // Renumber feature and verify child parent + blocked_by updates
-    const featRes = await store.renumberItem(feat1.id, 'FEAT-001-010');
-    expect(featRes.oldId).toBe('FEAT-001-001');
-    expect(featRes.newId).toBe('FEAT-001-010');
-    expect(path.basename(featRes.newFilePath)).toBe('FEAT-001-010-api.md');
+    const featRes = await store.renumberItem(feat1.id, 'FEAT-1-10');
+    expect(featRes.oldId).toBe('FEAT-1-1');
+    expect(featRes.newId).toBe('FEAT-1-10');
+    expect(path.basename(featRes.newFilePath)).toBe('FEAT-1-10-api.md');
     expect(featRes.updatedReferences).toEqual(
       expect.arrayContaining([feat2.id, sub1.id, sub2.id])
     );
@@ -205,26 +205,26 @@ describe('ReqDriveStore integration', () => {
     await expect(fs.access(featRes.oldFilePath)).rejects.toThrow();
     await expect(fs.access(featRes.newFilePath)).resolves.toBeUndefined();
 
-    expect((await store.getItem('FEAT-001-010'))?.title).toBe('API');
-    expect(await store.getItem('FEAT-001-001')).toBeUndefined();
-    expect((await store.getItem(sub1.id))?.parent).toBe('FEAT-001-010');
-    expect((await store.getItem(sub2.id))?.parent).toBe('FEAT-001-010');
-    expect((await store.getItem(feat2.id))?.blocked_by).toEqual(['FEAT-001-010']);
+    expect((await store.getItem('FEAT-1-10'))?.title).toBe('API');
+    expect(await store.getItem('FEAT-1-1')).toBeUndefined();
+    expect((await store.getItem(sub1.id))?.parent).toBe('FEAT-1-10');
+    expect((await store.getItem(sub2.id))?.parent).toBe('FEAT-1-10');
+    expect((await store.getItem(feat2.id))?.blocked_by).toEqual(['FEAT-1-10']);
 
     // Renumber subtask and verify blocked_by update
-    const subRes = await store.renumberItem(sub1.id, 'SUB-001-010-001');
-    expect(path.basename(subRes.newFilePath)).toBe('SUB-001-010-001-schema.md');
+    const subRes = await store.renumberItem(sub1.id, 'SUB-1-10-1');
+    expect(path.basename(subRes.newFilePath)).toBe('SUB-1-10-1-schema.md');
     expect(subRes.updatedReferences).toEqual([sub2.id]);
-    expect((await store.getItem(sub2.id))?.blocked_by).toEqual(['SUB-001-010-001']);
+    expect((await store.getItem(sub2.id))?.blocked_by).toEqual(['SUB-1-10-1']);
 
     // Validation passes cleanly
     expect(await store.validate()).toEqual([]);
 
     // Rejects colliding target ID or wrong type prefix
-    await expect(store.renumberItem(sub2.id, 'SUB-001-010-001')).rejects.toThrow(
+    await expect(store.renumberItem(sub2.id, 'SUB-1-10-1')).rejects.toThrow(
       /already exists/
     );
-    await expect(store.renumberItem(sub2.id, 'FEAT-001-099')).rejects.toThrow(
+    await expect(store.renumberItem(sub2.id, 'FEAT-1-99')).rejects.toThrow(
       /Invalid new ID/
     );
   });
@@ -275,20 +275,20 @@ describe('ReqDriveStore integration', () => {
     ).toBe(true);
 
     // Ambiguous without filePath
-    await expect(store.renumberItem(sub1.id, 'SUB-001-001-002')).rejects.toThrow(
+    await expect(store.renumberItem(sub1.id, 'SUB-1-1-2')).rejects.toThrow(
       /Multiple files have ID/
     );
 
     // Disambiguated with filePath
-    const res = await store.renumberItem(sub1.id, 'SUB-001-001-002', {
+    const res = await store.renumberItem(sub1.id, 'SUB-1-1-2', {
       filePath: dupePath,
     });
     expect(res.skippedReferenceRewrite).toBe(true);
-    expect(path.basename(res.newFilePath)).toBe('SUB-001-001-002-branch-b-task.md');
+    expect(path.basename(res.newFilePath)).toBe('SUB-1-1-2-branch-b-task.md');
 
     const issuesAfter = await store.validate();
     expect(issuesAfter).toEqual([]);
     expect((await store.getItem(sub1.id))?.title).toBe('Branch A task');
-    expect((await store.getItem('SUB-001-001-002'))?.title).toBe('Branch B task');
+    expect((await store.getItem('SUB-1-1-2'))?.title).toBe('Branch B task');
   });
 });

@@ -69,7 +69,7 @@ export function computeAllItems(items: ReqItem[]): ComputedItem[] {
 
   return Array.from(byId.values()).sort((a, b) => {
     if (a.order !== b.order) return a.order - b.order;
-    return a.id.localeCompare(b.id);
+    return a.id.localeCompare(b.id, undefined, { numeric: true });
   });
 }
 

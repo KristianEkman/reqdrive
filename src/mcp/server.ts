@@ -39,7 +39,7 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
     'get_item',
     'Get full details of a specific epic, feature, or subtask by ID.',
     {
-      id: z.string().describe('Item ID, e.g. EPIC-001, FEAT-001-001, SUB-001-001-001'),
+      id: z.string().describe('Item ID, e.g. EPIC-1, FEAT-1-1, SUB-1-1-1'),
     },
     async ({ id }) => {
       const item = await store.getItem(id);

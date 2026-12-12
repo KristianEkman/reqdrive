@@ -1,15 +1,15 @@
 ---
-id: SUB-009
+id: SUB-1-2-4
 type: subtask
 title: GitHub Actions CI validation & UI pending-PR indicators
-parent: FEAT-002
+parent: FEAT-1-2
 state: Preparing
 order: 40
 blocked_by:
-  - SUB-006
-  - SUB-008
+  - SUB-1-2-1
+  - SUB-1-2-3
 created_at: 2026-12-12T04:00:31.577Z
-updated_at: 2026-12-12T04:00:31.577Z
+updated_at: 2026-12-12T04:48:13.953Z
 ---
 
 ## Description

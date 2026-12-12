@@ -1,12 +1,12 @@
 ---
-id: SUB-001
+id: SUB-1-1-1
 type: subtask
 title: Markdown/YAML store, hybrid rollup & hard-block rules
-parent: FEAT-001
+parent: FEAT-1-1
 state: Done
 order: 10
 created_at: 2026-12-12T01:54:37.587Z
-updated_at: 2026-12-12T01:54:46.789Z
+updated_at: 2026-12-12T04:48:12.748Z
 ---
 
 ## Description

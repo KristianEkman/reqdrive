@@ -1,12 +1,12 @@
 ---
-id: FEAT-002
+id: FEAT-1-2
 type: feature
 title: Multi-Developer Support
-parent: EPIC-001
+parent: EPIC-1
 state: Preparing
 order: 20
 created_at: 2026-12-12T04:00:30.935Z
-updated_at: 2026-12-12T04:00:30.935Z
+updated_at: 2026-12-12T04:48:12.590Z
 ---
 
 ## Description

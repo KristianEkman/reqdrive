@@ -1,11 +1,11 @@
 ---
-id: EPIC-001
+id: EPIC-1
 type: epic
 title: ReqDrive Core Platform
 state: Preparing
 order: 10
 created_at: 2026-12-12T01:50:46.200Z
-updated_at: 2026-12-12T01:50:46.200Z
+updated_at: 2026-12-12T04:48:12.235Z
 ---
 
 ## Description

@@ -1,12 +1,12 @@
 ---
-id: SUB-006
+id: SUB-1-2-1
 type: subtask
 title: Hierarchical parent-scoped IDs & duplicate-ID validation
-parent: FEAT-002
+parent: FEAT-1-2
 state: Done
 order: 10
 created_at: 2026-12-12T04:00:31.111Z
-updated_at: 2026-12-12T04:38:55.974Z
+updated_at: 2026-12-12T04:48:13.515Z
 ---
 
 ## Description
