@@ -13,6 +13,8 @@
   --text-secondary: light-dark(#475569, #94a3b8);
   --text-muted: light-dark(#64748b, #64748b);
   --accent: light-dark(#2563eb, #60a5fa);
+  --scrollbar-thumb: light-dark(#64748b, #94a3b8);
+  --scrollbar-track: transparent;
 
   accent-color: var(--accent);
 }
@@ -46,4 +48,32 @@ dialog::backdrop {
   backdrop-filter: blur(2px);
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+.kanban-column-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .kanban-column-scroll {
+    scrollbar-width: auto;
+  }
+
+  .kanban-column-scroll::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .kanban-column-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  .kanban-column-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
 }

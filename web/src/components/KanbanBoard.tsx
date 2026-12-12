@@ -44,7 +44,7 @@ export function KanbanBoard({
   const blockedMergeById = new Map(blockedMerges.map((b) => [b.id, b]));
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:min-h-0 xl:flex-1 xl:grid-cols-4 xl:grid-rows-1">
       {ITEM_STATES.map((state) => {
         const colItems = items.filter((i) => i.effective_state === state);
         const isOver = dragOverState === state;
@@ -69,18 +69,18 @@ export function KanbanBoard({
                 }
               }
             }}
-            className={`flex min-h-[28rem] flex-col rounded-xl border border-t-4 border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 transition-colors ${
+            className={`flex min-h-[18rem] max-h-[70dvh] flex-col rounded-xl border border-t-4 border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 transition-colors xl:min-h-0 xl:max-h-none xl:h-full ${
               COLUMN_ACCENT[state]
             } ${isOver ? 'ring-2 ring-blue-500/60 bg-blue-500/5' : ''}`}
           >
-            <div className="mb-3 flex items-center justify-between px-1">
+            <div className="mb-3 flex shrink-0 items-center justify-between px-1">
               <h2 className="text-sm font-semibold">{state}</h2>
               <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
                 {colItems.length}
               </span>
             </div>
 
-            <div className="flex flex-1 flex-col gap-2.5">
+            <div className="kanban-column-scroll flex min-h-0 flex-1 flex-col gap-2.5 px-0.5 py-0.5 pr-1">
               {colItems.map((item) => {
                 const parent = item.parent ? byId.get(item.parent) : undefined;
                 const isSelected = selectedId === item.id;

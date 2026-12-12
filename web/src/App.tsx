@@ -234,7 +234,11 @@ export function App() {
   const errorCount = (state?.issues ?? []).filter((i) => i.level === 'error').length;
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div
+      className={`flex min-h-dvh flex-col ${
+        view === 'board' ? 'xl:h-dvh xl:overflow-hidden' : ''
+      }`}
+    >
       {/* Top Bar */}
       <header className="sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -398,7 +402,11 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+      <main
+        className={`mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 ${
+          view === 'board' ? 'xl:flex xl:min-h-0 xl:flex-col xl:overflow-hidden' : ''
+        }`}
+      >
         {loading ? (
           <div className="py-20 text-center text-sm text-[var(--text-muted)]">
             Loading requirements...
