@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  ShieldAlert,
 } from 'lucide-react';
 import {
   ComputedItem,
@@ -424,8 +423,7 @@ export function DetailDrawer({
               {item.acceptance_criteria.length})
             </h3>
             {item.type === 'subtask' && item.unchecked_criteria_count > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-                <ShieldAlert className="h-3 w-3" />
+              <span className="text-[11px] text-[var(--text-secondary)]">
                 Hard-blocks Done
               </span>
             )}
