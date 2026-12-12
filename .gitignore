@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Test coverage
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Caches
+.vite/
+.cache/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editors & IDEs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo

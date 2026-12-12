@@ -1,0 +1,119 @@
+import {
+  CheckCircle2,
+  Circle,
+  Clock,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
+  Layers,
+  AlertTriangle,
+  Box,
+  CheckSquare,
+  XCircle,
+} from 'lucide-react';
+import { ItemState, ItemType, PRInfo } from '../types';
+
+const STATE_STYLES: Record<ItemState, string> = {
+  Preparing: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/25',
+  Todo: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/25',
+  Developing: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+  Done: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+};
+
+export function StateBadge({
+  state,
+  isOverride,
+}: {
+  state: ItemState;
+  isOverride?: boolean;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${STATE_STYLES[state]}`}
+      title={isOverride ? 'Manual state override' : undefined}
+    >
+      {state === 'Done' ? (
+        <CheckCircle2 className="h-3 w-3" />
+      ) : state === 'Developing' ? (
+        <Clock className="h-3 w-3" />
+      ) : (
+        <Circle className="h-2.5 w-2.5" />
+      )}
+      {state}
+      {isOverride && <span className="ml-0.5 text-[10px] opacity-75">*</span>}
+    </span>
+  );
+}
+
+const TYPE_STYLES: Record<ItemType, string> = {
+  epic: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
+  feature: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+  subtask: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
+};
+
+export function TypeBadge({ type }: { type: ItemType }) {
+  const Icon = type === 'epic' ? Layers : type === 'feature' ? Box : CheckSquare;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${TYPE_STYLES[type]}`}
+    >
+      <Icon className="h-3 w-3" />
+      {type}
+    </span>
+  );
+}
+
+export function PrBadge({ url, info }: { url: string; info?: PRInfo }) {
+  const prNumMatch = url.match(/\/pull\/(\d+)/);
+  const label = info?.number ? `#${info.number}` : prNumMatch ? `#${prNumMatch[1]}` : 'PR';
+
+  let style = 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/25';
+  let Icon = GitPullRequest;
+
+  if (info?.state === 'MERGED') {
+    style = 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30';
+    Icon = GitMerge;
+  } else if (info?.state === 'CLOSED') {
+    style = 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30';
+    Icon = GitPullRequestClosed;
+  } else if (info?.isDraft) {
+    style = 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/25';
+    Icon = GitPullRequestDraft;
+  } else if (info?.state === 'OPEN') {
+    style = 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+    Icon = GitPullRequest;
+  }
+
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium hover:underline ${style}`}
+      title={info?.title ? `${info.title} (${info.state})` : url}
+    >
+      <Icon className="h-3 w-3" />
+      {label}
+      {info?.checksStatus === 'PASSING' && (
+        <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+      )}
+      {info?.checksStatus === 'FAILING' && <XCircle className="h-3 w-3 text-rose-500" />}
+      {info?.checksStatus === 'PENDING' && <Clock className="h-3 w-3 text-amber-500" />}
+    </a>
+  );
+}
+
+export function BlockedBadge({ blockers }: { blockers: string[] }) {
+  if (blockers.length === 0) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-500/15 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300"
+      title={`Blocked by: ${blockers.join(', ')}`}
+    >
+      <AlertTriangle className="h-3 w-3" />
+      Blocked ({blockers.length})
+    </span>
+  );
+}
