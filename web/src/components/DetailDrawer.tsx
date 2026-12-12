@@ -24,6 +24,7 @@ interface DetailDrawerProps {
   item: ComputedItem;
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
+  currentUser?: string;
   onClose: () => void;
   onMove: (id: string, targetState: ItemState) => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -35,6 +36,7 @@ export function DetailDrawer({
   item,
   allItems,
   prs,
+  currentUser,
   onClose,
   onMove,
   onRefresh,
@@ -44,6 +46,8 @@ export function DetailDrawer({
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description);
   const [order, setOrder] = useState(String(item.order));
+  const [assignee, setAssignee] = useState(item.assignee ?? '');
+  const [branch, setBranch] = useState(item.branch ?? '');
   const [newCriterion, setNewCriterion] = useState('');
   const [newPrUrl, setNewPrUrl] = useState('');
   const [newBlocker, setNewBlocker] = useState('');
@@ -55,7 +59,9 @@ export function DetailDrawer({
     setTitle(item.title);
     setDescription(item.description);
     setOrder(String(item.order));
-  }, [item.id, item.title, item.description, item.order]);
+    setAssignee(item.assignee ?? '');
+    setBranch(item.branch ?? '');
+  }, [item.id, item.title, item.description, item.order, item.assignee, item.branch]);
 
   const byId = new Map(allItems.map((i) => [i.id, i]));
   const parentOptions = allItems.filter((candidate) => {
@@ -76,6 +82,8 @@ export function DetailDrawer({
         title: title.trim(),
         description,
         order: Number(order) || 0,
+        assignee: assignee.trim() || null,
+        branch: branch.trim() || null,
       });
       await onRefresh();
       onToast(`Saved ${item.id}`);
@@ -179,7 +187,6 @@ export function DetailDrawer({
     if (!verifyNote.trim()) return;
     try {
       await api.addVerification(item.id, {
-        author: 'user',
         pr: verifyPr.trim() || undefined,
         body: verifyNote.trim(),
       });
@@ -219,7 +226,9 @@ export function DetailDrawer({
   const isDirty =
     title !== item.title ||
     description !== item.description ||
-    String(item.order) !== order;
+    String(item.order) !== order ||
+    assignee.trim() !== (item.assignee ?? '') ||
+    branch.trim() !== (item.branch ?? '');
 
   return (
     <aside className="fixed inset-y-0 right-0 z-30 flex w-full max-w-xl flex-col border-l border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl">
@@ -335,6 +344,45 @@ export function DetailDrawer({
               value={order}
               onChange={(e) => setOrder(e.target.value)}
               className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-sm"
+            />
+          </div>
+        </div>
+
+        {/* Ownership: Assignee & Branch */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-medium text-[var(--text-muted)]">
+                Assignee
+              </label>
+              {currentUser && assignee.trim() !== currentUser && (
+                <button
+                  type="button"
+                  onClick={() => setAssignee(currentUser)}
+                  className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  Assign to me
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+              placeholder={currentUser ? `e.g. ${currentUser}` : 'Unassigned'}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              Branch
+            </label>
+            <input
+              type="text"
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              placeholder="e.g. feat/sub-1-2-2"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 font-mono text-sm focus:border-blue-500 focus:outline-none"
             />
           </div>
         </div>

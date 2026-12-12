@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   Box,
   CheckSquare,
+  User,
   XCircle,
 } from 'lucide-react';
 import { ItemState, ItemType, PRInfo } from '../types';
@@ -114,6 +115,19 @@ export function BlockedBadge({ blockers }: { blockers: string[] }) {
     >
       <AlertTriangle className="h-3 w-3" />
       Blocked ({blockers.length})
+    </span>
+  );
+}
+
+export function AssigneeBadge({ assignee }: { assignee?: string }) {
+  if (!assignee) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300"
+      title={`Assigned to ${assignee}`}
+    >
+      <User className="h-3 w-3" />
+      {assignee}
     </span>
   );
 }

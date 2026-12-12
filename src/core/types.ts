@@ -26,6 +26,8 @@ export const FrontmatterSchema = z.object({
   state: z.enum(ITEM_STATES).default('Preparing'),
   state_override: z.boolean().optional(),
   order: z.number().default(0),
+  assignee: z.string().min(1).optional(),
+  branch: z.string().min(1).optional(),
   blocked_by: z.array(z.string()).default([]),
   prs: z.array(z.string()).default([]),
   created_at: z.string().default(() => new Date().toISOString()),

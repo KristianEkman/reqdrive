@@ -20,6 +20,7 @@ import {
   detectDependencyCycle,
   validateItems,
 } from './rules.js';
+import { resolveGitAuthor } from './git.js';
 
 const DEFAULT_CONFIG: ReqDriveConfig = {
   requirementsDir: 'requirements',
@@ -33,6 +34,8 @@ export interface CreateItemInput {
   description?: string;
   state?: ItemState;
   order?: number;
+  assignee?: string;
+  branch?: string;
   blocked_by?: string[];
   prs?: string[];
   acceptance_criteria?: string[];
@@ -43,9 +46,24 @@ export interface UpdateItemInput {
   parent?: string | null;
   description?: string;
   order?: number;
+  assignee?: string | null;
+  branch?: string | null;
   blocked_by?: string[];
   prs?: string[];
   acceptance_criteria?: { text: string; checked: boolean }[];
+}
+
+export interface ListItemsFilter {
+  type?: ItemType;
+  state?: ItemState;
+  parent?: string;
+  assignee?: string;
+  unassigned?: boolean;
+}
+
+export interface ReadySubtasksFilter {
+  assignee?: string;
+  unassigned?: boolean;
 }
 
 export interface MoveOptions {
@@ -138,9 +156,26 @@ export class ReqDriveStore {
     return items;
   }
 
-  async listItems(): Promise<ComputedItem[]> {
+  async listItems(filter?: ListItemsFilter): Promise<ComputedItem[]> {
     const raw = await this.loadRawItems();
-    return computeAllItems(raw);
+    let items = computeAllItems(raw);
+    if (!filter) return items;
+
+    if (filter.type) {
+      items = items.filter((i) => i.type === filter.type);
+    }
+    if (filter.state) {
+      items = items.filter(
+        (i) => i.effective_state.toLowerCase() === filter.state!.toLowerCase()
+      );
+    }
+    if (filter.parent) {
+      items = items.filter(
+        (i) => i.parent?.toUpperCase() === filter.parent!.toUpperCase()
+      );
+    }
+    items = applyAssigneeFilter(items, filter);
+    return items;
   }
 
   async getItem(id: string): Promise<ComputedItem | undefined> {
@@ -148,14 +183,19 @@ export class ReqDriveStore {
     return items.find((i) => i.id.toUpperCase() === id.toUpperCase());
   }
 
-  async getReadySubtasks(): Promise<ComputedItem[]> {
+  async getReadySubtasks(filter?: ReadySubtasksFilter): Promise<ComputedItem[]> {
     const items = await this.listItems();
-    return items.filter(
+    const ready = items.filter(
       (i) =>
         i.type === 'subtask' &&
         i.effective_state === 'Todo' &&
         i.unresolved_blockers.length === 0
     );
+    return filter ? applyAssigneeFilter(ready, filter) : ready;
+  }
+
+  async resolveDefaultAuthor(fallback = 'user'): Promise<string> {
+    return (await resolveGitAuthor(this.repoRoot)) ?? fallback;
   }
 
   async nextId(
@@ -306,6 +346,8 @@ export class ReqDriveStore {
       parent: input.parent,
       state: input.state ?? 'Preparing',
       order,
+      assignee: input.assignee?.trim() || undefined,
+      branch: input.branch?.trim() || undefined,
       blocked_by: blockedBy,
       prs: input.prs ?? [],
       created_at: now,
@@ -362,6 +404,14 @@ export class ReqDriveStore {
     if (patch.title !== undefined) existing.title = patch.title.trim();
     if (patch.description !== undefined) existing.description = patch.description.trim();
     if (patch.order !== undefined) existing.order = patch.order;
+    if (patch.assignee !== undefined) {
+      existing.assignee =
+        patch.assignee === null ? undefined : patch.assignee.trim() || undefined;
+    }
+    if (patch.branch !== undefined) {
+      existing.branch =
+        patch.branch === null ? undefined : patch.branch.trim() || undefined;
+    }
     if (patch.prs !== undefined) existing.prs = Array.from(new Set(patch.prs));
     if (patch.acceptance_criteria !== undefined) {
       existing.acceptance_criteria = patch.acceptance_criteria;
@@ -424,9 +474,11 @@ export class ReqDriveStore {
 
     if (!check.allowed && options.force && options.reason) {
       const blockedSummary = check.reasons.map((r) => r.message).join('; ');
+      const author =
+        options.author?.trim() || (await this.resolveDefaultAuthor('user'));
       raw.verification_log.push({
         timestamp: formatTimestamp(new Date()),
-        author: options.author ?? 'user',
+        author,
         body: `FORCED transition to ${targetState} (bypassed: ${blockedSummary}).\nReason: ${options.reason.trim()}`,
       });
     }
@@ -500,17 +552,35 @@ export class ReqDriveStore {
     return updated;
   }
 
+  async assignItem(
+    id: string,
+    assignee: string | null,
+    branch?: string | null
+  ): Promise<ComputedItem> {
+    const patch: UpdateItemInput = { assignee };
+    if (branch !== undefined) {
+      patch.branch = branch;
+    }
+    return this.updateItem(id, patch);
+  }
+
   async addVerificationEntry(
     id: string,
-    entry: Omit<VerificationEntry, 'timestamp'> & { timestamp?: string }
+    entry: Omit<VerificationEntry, 'timestamp' | 'author'> & {
+      timestamp?: string;
+      author?: string;
+    }
   ): Promise<ComputedItem> {
     const rawItems = await this.loadRawItems();
     const raw = rawItems.find((i) => i.id.toUpperCase() === id.toUpperCase());
     if (!raw) throw new Error(`Item ${id} not found`);
 
+    const author =
+      entry.author?.trim() || (await this.resolveDefaultAuthor('ai-agent'));
+
     raw.verification_log.push({
       timestamp: entry.timestamp ?? formatTimestamp(new Date()),
-      author: entry.author.trim() || 'ai-agent',
+      author,
       pr: entry.pr?.trim() || undefined,
       body: entry.body.trim(),
     });
@@ -696,6 +766,28 @@ export class ReqDriveStore {
 
 export function formatTimestamp(date: Date): string {
   return date.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+}
+
+function applyAssigneeFilter(
+  items: ComputedItem[],
+  filter: ReadySubtasksFilter
+): ComputedItem[] {
+  const assignee = filter.assignee?.trim();
+  const unassigned = Boolean(filter.unassigned);
+  if (assignee && unassigned) {
+    const lower = assignee.toLowerCase();
+    return items.filter(
+      (i) => !i.assignee || i.assignee.toLowerCase() === lower
+    );
+  }
+  if (unassigned) {
+    return items.filter((i) => !i.assignee);
+  }
+  if (assignee) {
+    const lower = assignee.toLowerCase();
+    return items.filter((i) => i.assignee?.toLowerCase() === lower);
+  }
+  return items;
 }
 
 function escapeRegExp(str: string): string {

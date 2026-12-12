@@ -3,12 +3,12 @@ id: SUB-1-2-3
 type: subtask
 title: Git worktree & configurable PR sync for requirement mutations
 parent: FEAT-1-2
-state: Preparing
+state: Todo
 order: 30
 blocked_by:
   - SUB-1-2-2
 created_at: 2026-12-12T04:00:31.423Z
-updated_at: 2026-12-12T04:48:13.808Z
+updated_at: 2026-12-12T04:57:01.977Z
 ---
 
 ## Description

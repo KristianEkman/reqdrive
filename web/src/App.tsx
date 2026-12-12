@@ -33,6 +33,7 @@ export function App() {
   const [search, setSearch] = useState('');
   const [epicFilter, setEpicFilter] = useState('');
   const [stateFilter, setStateFilter] = useState<ItemState | ''>('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
   const [readyOnly, setReadyOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -138,8 +139,18 @@ export function App() {
 
   const allItems = state?.items ?? [];
   const epics = useMemo(() => allItems.filter((i) => i.type === 'epic'), [allItems]);
+  const assignees = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of allItems) {
+      if (item.assignee) names.add(item.assignee);
+    }
+    if (state?.currentUser) {
+      names.add(state.currentUser);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [allItems, state?.currentUser]);
 
-  // Filter items according to search, epic, state, and ready-only toggles
+  // Filter items according to search, epic, state, assignee, and ready-only toggles
   const filteredItems = useMemo(() => {
     const byId = new Map(allItems.map((i) => [i.id, i]));
     const belongsToEpic = (id: string, targetEpicId: string): boolean => {
@@ -154,6 +165,11 @@ export function App() {
     return allItems.filter((item) => {
       if (epicFilter && !belongsToEpic(item.id, epicFilter)) return false;
       if (stateFilter && item.effective_state !== stateFilter) return false;
+      if (assigneeFilter === '__unassigned__') {
+        if (item.assignee) return false;
+      } else if (assigneeFilter) {
+        if (item.assignee?.toLowerCase() !== assigneeFilter.toLowerCase()) return false;
+      }
       if (readyOnly) {
         if (
           item.type !== 'subtask' ||
@@ -164,12 +180,12 @@ export function App() {
         }
       }
       if (q) {
-        const hay = `${item.id} ${item.title} ${item.description}`.toLowerCase();
+        const hay = `${item.id} ${item.title} ${item.description} ${item.assignee ?? ''} ${item.branch ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [allItems, epicFilter, stateFilter, readyOnly, search]);
+  }, [allItems, epicFilter, stateFilter, assigneeFilter, readyOnly, search]);
 
   const boardItems = useMemo(() => {
     if (boardLevel === 'all') return filteredItems;
@@ -305,6 +321,22 @@ export function App() {
             ))}
           </select>
 
+          <select
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            aria-label="Filter by assignee"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs"
+          >
+            <option value="">All Assignees</option>
+            <option value="__unassigned__">Unassigned</option>
+            {assignees.map((name) => (
+              <option key={name} value={name}>
+                {name}
+                {state?.currentUser === name ? ' (me)' : ''}
+              </option>
+            ))}
+          </select>
+
           {view === 'board' && (
             <select
               value={boardLevel}
@@ -368,6 +400,7 @@ export function App() {
           item={selectedItem}
           allItems={allItems}
           prs={state?.prs ?? {}}
+          currentUser={state?.currentUser}
           onClose={() => setSelectedId(null)}
           onMove={handleMove}
           onRefresh={loadState}

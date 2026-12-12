@@ -133,6 +133,14 @@ export function serializeMarkdownItem(item: Omit<ReqItem, 'filePath'>): string {
 
   frontmatterObj.order = item.order;
 
+  if (item.assignee) {
+    frontmatterObj.assignee = item.assignee;
+  }
+
+  if (item.branch) {
+    frontmatterObj.branch = item.branch;
+  }
+
   if (item.blocked_by.length > 0) {
     frontmatterObj.blocked_by = item.blocked_by;
   }

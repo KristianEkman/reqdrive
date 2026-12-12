@@ -1,9 +1,14 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { resolveGitAuthor } from '../src/core/git.js';
 import { ReqDriveStore } from '../src/core/store.js';
 import { HardBlockError } from '../src/core/types.js';
+
+const execFileAsync = promisify(execFile);
 
 describe('ReqDriveStore integration', () => {
   let tmpDir: string;
@@ -290,5 +295,117 @@ describe('ReqDriveStore integration', () => {
     expect(issuesAfter).toEqual([]);
     expect((await store.getItem(sub1.id))?.title).toBe('Branch A task');
     expect((await store.getItem('SUB-1-1-2'))?.title).toBe('Branch B task');
+  });
+
+  it('persists assignee and branch and filters listItems and getReadySubtasks by assignee', async () => {
+    const epic = await store.createItem({ type: 'epic', title: 'Teamwork' });
+    const feat = await store.createItem({
+      type: 'feature',
+      title: 'Ownership',
+      parent: epic.id,
+    });
+    const subAlice = await store.createItem({
+      type: 'subtask',
+      title: 'Alice task',
+      parent: feat.id,
+      state: 'Todo',
+      assignee: 'Alice',
+      branch: 'feat/alice-task',
+    });
+    const subBob = await store.createItem({
+      type: 'subtask',
+      title: 'Bob task',
+      parent: feat.id,
+      state: 'Todo',
+      assignee: 'bob',
+    });
+    const subUnassigned = await store.createItem({
+      type: 'subtask',
+      title: 'Open task',
+      parent: feat.id,
+      state: 'Todo',
+    });
+
+    // Persisted in YAML frontmatter on disk
+    const rawAlice = await fs.readFile(subAlice.filePath, 'utf8');
+    expect(rawAlice).toContain('assignee: Alice');
+    expect(rawAlice).toContain('branch: feat/alice-task');
+
+    // Case-insensitive assignee filter on listItems
+    const aliceList = await store.listItems({ assignee: 'alice' });
+    expect(aliceList.map((i) => i.id)).toEqual([subAlice.id]);
+
+    // Unassigned filter on listItems (includes epic, feat, subUnassigned)
+    const unassignedSubtasks = await store.listItems({
+      type: 'subtask',
+      unassigned: true,
+    });
+    expect(unassignedSubtasks.map((i) => i.id)).toEqual([subUnassigned.id]);
+
+    // Ready subtasks filtering
+    const readyAlice = await store.getReadySubtasks({ assignee: 'alice' });
+    expect(readyAlice.map((i) => i.id)).toEqual([subAlice.id]);
+
+    const readyUnassigned = await store.getReadySubtasks({ unassigned: true });
+    expect(readyUnassigned.map((i) => i.id)).toEqual([subUnassigned.id]);
+
+    const readyBobOrOpen = await store.getReadySubtasks({
+      assignee: 'bob',
+      unassigned: true,
+    });
+    expect(readyBobOrOpen.map((i) => i.id)).toEqual([subBob.id, subUnassigned.id]);
+
+    // assignItem updates and clears assignee + branch
+    const reassigned = await store.assignItem(subUnassigned.id, 'carol', 'feat/carol');
+    expect(reassigned.assignee).toBe('carol');
+    expect(reassigned.branch).toBe('feat/carol');
+
+    const cleared = await store.assignItem(subUnassigned.id, null, null);
+    expect(cleared.assignee).toBeUndefined();
+    expect(cleared.branch).toBeUndefined();
+  });
+
+  it('defaults verification log and --force override author from git config user.name', async () => {
+    await execFileAsync('git', ['init'], { cwd: tmpDir });
+    await execFileAsync('git', ['config', 'user.name', 'Alice Developer'], {
+      cwd: tmpDir,
+    });
+
+    expect(await resolveGitAuthor(tmpDir)).toBe('Alice Developer');
+
+    const epic = await store.createItem({ type: 'epic', title: 'Audit' });
+    const feat = await store.createItem({
+      type: 'feature',
+      title: 'Logs',
+      parent: epic.id,
+    });
+    const sub = await store.createItem({
+      type: 'subtask',
+      title: 'Verify author defaults',
+      parent: feat.id,
+      state: 'Todo',
+      acceptance_criteria: ['Criterion 1'],
+    });
+
+    // Verification entry without explicit author defaults to git user.name
+    const verified = await store.addVerificationEntry(sub.id, {
+      body: 'Ran tests locally.',
+    });
+    expect(verified.verification_log[0].author).toBe('Alice Developer');
+
+    // Explicit author overrides git user.name
+    const verifiedExplicit = await store.addVerificationEntry(sub.id, {
+      author: 'ci-bot',
+      body: 'CI passed.',
+    });
+    expect(verifiedExplicit.verification_log[1].author).toBe('ci-bot');
+
+    // --force transition without explicit author defaults to git user.name
+    const forced = await store.moveState(sub.id, 'Done', {
+      force: true,
+      reason: 'Emergency release',
+    });
+    expect(forced.verification_log[2].author).toBe('Alice Developer');
+    expect(forced.verification_log[2].body).toContain('FORCED transition to Done');
   });
 });

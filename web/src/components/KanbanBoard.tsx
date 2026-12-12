@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CheckSquare, AlertCircle } from 'lucide-react';
 import { BlockedMerge, ComputedItem, ITEM_STATES, ItemState, PRInfo } from '../types';
-import { BlockedBadge, PrBadge, TypeBadge } from './Badges';
+import { AssigneeBadge, BlockedBadge, PrBadge, TypeBadge } from './Badges';
 
 interface KanbanBoardProps {
   items: ComputedItem[];
@@ -115,6 +115,7 @@ export function KanbanBoard({
                     )}
 
                     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <AssigneeBadge assignee={item.assignee} />
                       {totalCrit > 0 && (
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${

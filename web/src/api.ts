@@ -27,6 +27,8 @@ export const api = {
     parent?: string;
     description?: string;
     state?: ItemState;
+    assignee?: string;
+    branch?: string;
     blocked_by?: string[];
     acceptance_criteria?: string[];
   }) =>
@@ -42,6 +44,8 @@ export const api = {
       description: string;
       parent: string | null;
       order: number;
+      assignee: string | null;
+      branch: string | null;
       blocked_by: string[];
       prs: string[];
       acceptance_criteria: { text: string; checked: boolean }[];

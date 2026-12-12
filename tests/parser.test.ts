@@ -44,6 +44,46 @@ describe('Markdown + YAML frontmatter parser', () => {
     expect(parsed.verification_log).toEqual(item.verification_log);
   });
 
+  it('round-trips optional assignee and branch fields in YAML frontmatter', () => {
+    const item: Omit<ReqItem, 'filePath'> = {
+      id: 'SUB-1-2-2',
+      type: 'subtask',
+      title: 'Assignee ownership',
+      parent: 'FEAT-1-2',
+      state: 'Developing',
+      order: 20,
+      assignee: 'alice',
+      branch: 'feat/assignee-ownership',
+      blocked_by: [],
+      prs: [],
+      created_at: '2026-12-12T04:00:00.000Z',
+      updated_at: '2026-12-12T04:10:00.000Z',
+      description: 'Track owner and branch.',
+      acceptance_criteria: [],
+      verification_log: [],
+    };
+
+    const md = serializeMarkdownItem(item);
+    expect(md).toContain('assignee: alice');
+    expect(md).toContain('branch: feat/assignee-ownership');
+
+    const parsed = parseMarkdownItem(md, '/tmp/SUB-1-2-2.md');
+    expect(parsed.assignee).toBe('alice');
+    expect(parsed.branch).toBe('feat/assignee-ownership');
+
+    // Omitted when undefined
+    const unassignedMd = serializeMarkdownItem({
+      ...item,
+      assignee: undefined,
+      branch: undefined,
+    });
+    expect(unassignedMd).not.toContain('assignee:');
+    expect(unassignedMd).not.toContain('branch:');
+    const parsedUnassigned = parseMarkdownItem(unassignedMd, '/tmp/SUB-1-2-2.md');
+    expect(parsedUnassigned.assignee).toBeUndefined();
+    expect(parsedUnassigned.branch).toBeUndefined();
+  });
+
   it('throws on missing frontmatter', () => {
     expect(() => parseMarkdownItem('# Just markdown', '/tmp/bad.md')).toThrow(
       /Missing or invalid YAML frontmatter/

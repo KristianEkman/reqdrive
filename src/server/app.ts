@@ -65,9 +65,11 @@ export async function startWebServer(
     try {
       const items = await store.listItems();
       const issues = await store.validate();
+      const currentUser = (await store.resolveDefaultAuthor('')) || undefined;
       res.json({
         repoName: path.basename(store.repoRoot),
         repoRoot: store.repoRoot,
+        currentUser,
         items,
         prs: gh.getAllCached(),
         blockedMerges: lastBlockedMerges,
@@ -119,7 +121,7 @@ export async function startWebServer(
       const moved = await store.moveState(String(req.params.id), state, {
         force,
         reason,
-        author: author ?? 'ui-user',
+        author,
       });
       broadcastUpdate();
       res.json(moved);
@@ -169,7 +171,7 @@ export async function startWebServer(
         body: string;
       };
       const updated = await store.addVerificationEntry(String(req.params.id), {
-        author: author ?? 'user',
+        author,
         pr,
         body,
       });

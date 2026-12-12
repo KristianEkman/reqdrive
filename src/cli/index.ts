@@ -73,6 +73,8 @@ program
   .option('-t, --type <type>', 'Filter by type (epic|feature|subtask)')
   .option('-s, --state <state>', 'Filter by effective state')
   .option('-p, --parent <id>', 'Filter by parent ID')
+  .option('-a, --assignee <name>', 'Filter by assignee')
+  .option('--unassigned', 'Show only unassigned items')
   .option('--ready', 'Show only unblocked Todo subtasks')
   .option('--json', 'Output JSON')
   .action(
@@ -80,24 +82,39 @@ program
       type?: string;
       state?: string;
       parent?: string;
+      assignee?: string;
+      unassigned?: boolean;
       ready?: boolean;
       json?: boolean;
     }) => {
       const store = await ReqDriveStore.fromCwd();
-      let items = opts.ready ? await store.getReadySubtasks() : await store.listItems();
+      let items = opts.ready
+        ? await store.getReadySubtasks({
+            assignee: opts.assignee,
+            unassigned: opts.unassigned,
+          })
+        : await store.listItems({
+            type: opts.type as ItemType | undefined,
+            state: opts.state as ItemState | undefined,
+            parent: opts.parent,
+            assignee: opts.assignee,
+            unassigned: opts.unassigned,
+          });
 
-      if (opts.type) {
-        items = items.filter((i) => i.type === opts.type);
-      }
-      if (opts.state) {
-        items = items.filter(
-          (i) => i.effective_state.toLowerCase() === opts.state!.toLowerCase()
-        );
-      }
-      if (opts.parent) {
-        items = items.filter(
-          (i) => i.parent?.toUpperCase() === opts.parent!.toUpperCase()
-        );
+      if (opts.ready) {
+        if (opts.type) {
+          items = items.filter((i) => i.type === opts.type);
+        }
+        if (opts.state) {
+          items = items.filter(
+            (i) => i.effective_state.toLowerCase() === opts.state!.toLowerCase()
+          );
+        }
+        if (opts.parent) {
+          items = items.filter(
+            (i) => i.parent?.toUpperCase() === opts.parent!.toUpperCase()
+          );
+        }
       }
 
       if (opts.json) {
@@ -138,6 +155,8 @@ program
       }`
     );
     if (item.parent) console.log(`Parent: ${item.parent}`);
+    if (item.assignee) console.log(`Assignee: ${item.assignee}`);
+    if (item.branch) console.log(`Branch: ${item.branch}`);
     console.log(`Order: ${item.order}`);
     if (item.blocked_by.length > 0) {
       console.log(
@@ -179,6 +198,8 @@ program
   .option('--description <text>', 'Description text')
   .option('--state <state>', 'Initial state', 'Preparing')
   .option('--order <number>', 'Sort order within parent')
+  .option('--assignee <name>', 'Assignee / owner')
+  .option('--branch <name>', 'Associated git branch')
   .option('--blocked-by <ids...>', 'IDs that block this item')
   .option('--criteria <items...>', 'Acceptance criteria items')
   .option('--json', 'Output JSON')
@@ -191,6 +212,8 @@ program
         description?: string;
         state: string;
         order?: string;
+        assignee?: string;
+        branch?: string;
         blockedBy?: string[];
         criteria?: string[];
         json?: boolean;
@@ -210,6 +233,8 @@ program
         description: opts.description,
         state: opts.state as ItemState,
         order: opts.order !== undefined ? Number(opts.order) : undefined,
+        assignee: opts.assignee,
+        branch: opts.branch,
         blocked_by: opts.blockedBy,
         acceptance_criteria: opts.criteria,
       });
@@ -229,6 +254,8 @@ program
   .option('--description <text>', 'New description')
   .option('--parent <id>', 'New parent ID')
   .option('--order <number>', 'New sort order')
+  .option('--assignee <name>', 'Set assignee (pass empty string to clear)')
+  .option('--branch <name>', 'Set git branch (pass empty string to clear)')
   .option('--blocked-by <ids...>', 'Replace blocked_by list (pass empty to clear)')
   .option('--json', 'Output JSON')
   .action(
@@ -239,6 +266,8 @@ program
         description?: string;
         parent?: string;
         order?: string;
+        assignee?: string;
+        branch?: string;
         blockedBy?: string[];
         json?: boolean;
       }
@@ -249,12 +278,58 @@ program
         description: opts.description,
         parent: opts.parent,
         order: opts.order !== undefined ? Number(opts.order) : undefined,
+        assignee: opts.assignee !== undefined ? opts.assignee || null : undefined,
+        branch: opts.branch !== undefined ? opts.branch || null : undefined,
         blocked_by: opts.blockedBy,
       });
       if (opts.json) {
         console.log(JSON.stringify(updated, null, 2));
       } else {
         console.log(`Updated ${updated.id}: ${updated.title}`);
+      }
+    }
+  );
+
+program
+  .command('assign <id> [assignee]')
+  .description('Assign an owner to an item (or --clear to unassign, --me for git user.name)')
+  .option('--clear', 'Clear the assignee (unassign)')
+  .option('--me', 'Assign to git config user.name')
+  .option('--branch <name>', 'Also set associated git branch')
+  .option('--json', 'Output JSON')
+  .action(
+    async (
+      id: string,
+      assignee: string | undefined,
+      opts: { clear?: boolean; me?: boolean; branch?: string; json?: boolean }
+    ) => {
+      const store = await ReqDriveStore.fromCwd();
+      let targetAssignee: string | null;
+      if (opts.clear) {
+        targetAssignee = null;
+      } else if (opts.me) {
+        const gitAuthor = await store.resolveDefaultAuthor('');
+        if (!gitAuthor) {
+          fail('Could not resolve git config user.name. Pass an explicit assignee.');
+        }
+        targetAssignee = gitAuthor;
+      } else if (assignee && assignee.trim()) {
+        targetAssignee = assignee.trim();
+      } else {
+        fail('Provide an assignee name, --me, or --clear to unassign.');
+      }
+
+      const updated = await store.assignItem(
+        id,
+        targetAssignee,
+        opts.branch !== undefined ? opts.branch || null : undefined
+      );
+      if (opts.json) {
+        console.log(JSON.stringify(updated, null, 2));
+      } else if (updated.assignee) {
+        console.log(`Assigned ${updated.id} -> ${updated.assignee}`);
+      } else {
+        console.log(`Unassigned ${updated.id}`);
       }
     }
   );
@@ -273,7 +348,7 @@ program
   .description('Transition an item to a new state (enforces hard blocks)')
   .option('--force', 'Bypass hard block (requires --reason)')
   .option('--reason <text>', 'Audit reason when using --force')
-  .option('--by <author>', 'Author name for audit log', 'user')
+  .option('--by <author>', 'Author name for audit log (defaults to git config user.name)')
   .option('--json', 'Output JSON')
   .action(
     async (
@@ -377,12 +452,12 @@ program
   .description('Append a verification log entry to an item')
   .requiredOption('--note <text>', 'Verification evidence / notes')
   .option('--pr <pr>', 'PR reference (e.g. "PR #42")')
-  .option('--by <author>', 'Author or agent name', 'ai-agent')
+  .option('--by <author>', 'Author or agent name (defaults to git config user.name)')
   .option('--json', 'Output JSON')
   .action(
     async (
       id: string,
-      opts: { note: string; pr?: string; by: string; json?: boolean }
+      opts: { note: string; pr?: string; by?: string; json?: boolean }
     ) => {
       const store = await ReqDriveStore.fromCwd();
       const updated = await store.addVerificationEntry(id, {
@@ -506,8 +581,9 @@ function printItemLine(item: ComputedItem) {
       ? ` BLOCKED(${item.unresolved_blockers.join(',')})`
       : '';
   const parent = item.parent ? ` (${item.parent})` : '';
+  const assignee = item.assignee ? ` @${item.assignee}` : '';
   console.log(
-    `${item.id.padEnd(16)} ${item.effective_state.padEnd(11)} ${item.title}${parent}${criteria}${blocked}`
+    `${item.id.padEnd(16)} ${item.effective_state.padEnd(11)} ${item.title}${parent}${assignee}${criteria}${blocked}`
   );
 }
 

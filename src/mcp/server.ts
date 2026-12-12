@@ -23,14 +23,17 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       type: z.enum(ITEM_TYPES).optional().describe('Filter by item type'),
       state: z.enum(ITEM_STATES).optional().describe('Filter by effective state'),
       parent: z.string().optional().describe('Filter by parent ID'),
+      assignee: z.string().optional().describe('Filter by assignee'),
+      unassigned: z.boolean().optional().describe('Show only unassigned items'),
     },
-    async ({ type, state, parent }) => {
-      let items = await store.listItems();
-      if (type) items = items.filter((i) => i.type === type);
-      if (state) items = items.filter((i) => i.effective_state === state);
-      if (parent) {
-        items = items.filter((i) => i.parent?.toUpperCase() === parent.toUpperCase());
-      }
+    async ({ type, state, parent, assignee, unassigned }) => {
+      const items = await store.listItems({
+        type,
+        state,
+        parent,
+        assignee,
+        unassigned,
+      });
       return okJson(items);
     }
   );
@@ -50,10 +53,16 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
 
   server.tool(
     'get_ready_subtasks',
-    'Return all subtasks currently in Todo with no unresolved blocked_by dependencies.',
-    {},
-    async () => {
-      const ready = await store.getReadySubtasks();
+    'Return all subtasks currently in Todo with no unresolved blocked_by dependencies, optionally filtered by assignee or unassigned.',
+    {
+      assignee: z.string().optional().describe('Filter ready subtasks by assignee'),
+      unassigned: z
+        .boolean()
+        .optional()
+        .describe('Show only unassigned ready subtasks'),
+    },
+    async ({ assignee, unassigned }) => {
+      const ready = await store.getReadySubtasks({ assignee, unassigned });
       return okJson(ready);
     }
   );
@@ -68,6 +77,8 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       description: z.string().optional(),
       state: z.enum(ITEM_STATES).optional(),
       order: z.number().optional(),
+      assignee: z.string().optional().describe('Assignee / owner'),
+      branch: z.string().optional().describe('Associated git branch'),
       blocked_by: z.array(z.string()).optional(),
       acceptance_criteria: z.array(z.string()).optional(),
     },
@@ -90,12 +101,32 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       parent: z.string().nullable().optional(),
       description: z.string().optional(),
       order: z.number().optional(),
+      assignee: z.string().nullable().optional().describe('Assignee name or null to unassign'),
+      branch: z.string().nullable().optional().describe('Git branch name or null to clear'),
       blocked_by: z.array(z.string()).optional(),
       prs: z.array(z.string()).optional(),
     },
     async ({ id, ...patch }) => {
       try {
         const updated = await store.updateItem(id, patch);
+        return okJson(updated);
+      } catch (err) {
+        return errText(err);
+      }
+    }
+  );
+
+  server.tool(
+    'assign_item',
+    'Assign an owner to an item, or pass null to unassign.',
+    {
+      id: z.string(),
+      assignee: z.string().nullable().describe('Assignee name, or null to unassign'),
+      branch: z.string().nullable().optional().describe('Optional associated git branch'),
+    },
+    async ({ id, assignee, branch }) => {
+      try {
+        const updated = await store.assignItem(id, assignee, branch);
         return okJson(updated);
       } catch (err) {
         return errText(err);
@@ -111,14 +142,17 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       state: z.enum(ITEM_STATES),
       force: z.boolean().optional().describe('Bypass hard block (requires reason)'),
       reason: z.string().optional().describe('Audit reason when force=true'),
-      author: z.string().optional().describe('Author or agent name'),
+      author: z
+        .string()
+        .optional()
+        .describe('Author or agent name (defaults to git config user.name)'),
     },
     async ({ id, state, force, reason, author }) => {
       try {
         const moved = await store.moveState(id, state, {
           force,
           reason,
-          author: author ?? 'ai-agent',
+          author,
         });
         return okJson(moved);
       } catch (err) {
@@ -204,7 +238,10 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
     {
       id: z.string(),
       note: z.string().min(1),
-      author: z.string().optional().default('ai-agent'),
+      author: z
+        .string()
+        .optional()
+        .describe('Author or agent name (defaults to git config user.name)'),
       pr: z.string().optional(),
     },
     async ({ id, note, author, pr }) => {

@@ -7,7 +7,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { BlockedMerge, ComputedItem, ItemType, PRInfo } from '../types';
-import { BlockedBadge, PrBadge, StateBadge, TypeBadge } from './Badges';
+import { AssigneeBadge, BlockedBadge, PrBadge, StateBadge, TypeBadge } from './Badges';
 
 interface TreeViewProps {
   items: ComputedItem[];
@@ -132,6 +132,7 @@ export function TreeView({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <AssigneeBadge assignee={sub.assignee} />
           {sub.prs.map((url) => (
             <PrBadge key={url} url={url} info={prs[url]} />
           ))}
@@ -207,6 +208,7 @@ export function TreeView({
                 {feat.children_done_count}/{feat.children_count} done
               </span>
             )}
+            <AssigneeBadge assignee={feat.assignee} />
             <BlockedBadge blockers={feat.unresolved_blockers} />
             <StateBadge state={feat.effective_state} isOverride={feat.state_override} />
           </div>
@@ -284,6 +286,7 @@ export function TreeView({
                     </span>
                   </div>
                 )}
+                <AssigneeBadge assignee={epic.assignee} />
                 <StateBadge state={epic.effective_state} isOverride={epic.state_override} />
               </div>
             </div>
@@ -306,7 +309,7 @@ export function TreeView({
       {(orphanFeatures.length > 0 || orphanSubtasks.length > 0) && (
         <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-            Unassigned Items
+            Unparented Items
           </div>
           {orphanFeatures.map((f) => renderFeature(f, 0))}
           {orphanSubtasks.map((s) => renderSubtask(s, 0))}

@@ -26,6 +26,8 @@ export interface ComputedItem {
   derived_state?: ItemState;
   effective_state: ItemState;
   order: number;
+  assignee?: string;
+  branch?: string;
   blocked_by: string[];
   unresolved_blockers: string[];
   prs: string[];
@@ -75,6 +77,7 @@ export interface ValidationIssue {
 export interface AppState {
   repoName: string;
   repoRoot: string;
+  currentUser?: string;
   items: ComputedItem[];
   prs: Record<string, PRInfo>;
   blockedMerges: BlockedMerge[];
