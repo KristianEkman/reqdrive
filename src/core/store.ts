@@ -7,7 +7,9 @@ import {
   ITEM_TYPES,
   ItemState,
   ItemType,
+  MutationSyncResult,
   ReqDriveConfig,
+  ReqDriveConfigSchema,
   ReqItem,
   TYPE_FOLDER,
   ValidationIssue,
@@ -21,11 +23,29 @@ import {
   validateItems,
 } from './rules.js';
 import { resolveGitAuthor } from './git.js';
+import {
+  MutationSyncMeta,
+  PrCreator,
+  runInWorktree,
+} from './sync.js';
 
-const DEFAULT_CONFIG: ReqDriveConfig = {
+export const DEFAULT_CONFIG: ReqDriveConfig = {
   requirementsDir: 'requirements',
   autoSyncOnMerge: true,
+  defaultBranch: 'main',
+  syncMode: 'local',
 };
+
+export interface ReqDriveStoreOptions {
+  /** Internal flag to bypass worktree sync (used inside the temporary worktree itself). */
+  skipSync?: boolean;
+  /** Optional custom PR creator (primarily for testing). */
+  prCreator?: PrCreator;
+  /** Git remote name for non-local sync modes (defaults to 'origin'). */
+  remote?: string;
+  /** Optional test hook invoked after commit and before latest-defaultBranch conflict check. */
+  beforeConflictCheck?: () => Promise<void>;
+}
 
 export interface CreateItemInput {
   type: ItemType;
@@ -83,15 +103,24 @@ export interface RenumberResult {
   newFilePath: string;
   updatedReferences: string[];
   skippedReferenceRewrite?: boolean;
+  sync?: MutationSyncResult;
 }
 
 export class ReqDriveStore {
   public readonly repoRoot: string;
   public readonly requirementsRoot: string;
+  private readonly requirementsDir: string;
+  private readonly options: ReqDriveStoreOptions;
 
-  constructor(repoRoot: string, requirementsDir = DEFAULT_CONFIG.requirementsDir) {
+  constructor(
+    repoRoot: string,
+    requirementsDir = DEFAULT_CONFIG.requirementsDir,
+    options: ReqDriveStoreOptions = {}
+  ) {
     this.repoRoot = path.resolve(repoRoot);
+    this.requirementsDir = requirementsDir;
     this.requirementsRoot = path.join(this.repoRoot, requirementsDir);
+    this.options = options;
   }
 
   static async fromCwd(cwd = process.cwd()): Promise<ReqDriveStore> {
@@ -117,7 +146,7 @@ export class ReqDriveStore {
     return exists(this.requirementsRoot);
   }
 
-  async init(): Promise<void> {
+  async init(configOverrides?: Partial<ReqDriveConfig>): Promise<void> {
     await fs.mkdir(this.requirementsRoot, { recursive: true });
     for (const type of ITEM_TYPES) {
       await fs.mkdir(path.join(this.requirementsRoot, TYPE_FOLDER[type]), {
@@ -126,18 +155,51 @@ export class ReqDriveStore {
     }
     const configPath = path.join(this.requirementsRoot, '.reqdrive.json');
     if (!(await exists(configPath))) {
-      await fs.writeFile(configPath, JSON.stringify(DEFAULT_CONFIG, null, 2) + '\n', 'utf8');
+      const initialConfig = ReqDriveConfigSchema.parse({
+        ...DEFAULT_CONFIG,
+        requirementsDir: this.requirementsDir,
+        ...configOverrides,
+      });
+      await fs.writeFile(configPath, JSON.stringify(initialConfig, null, 2) + '\n', 'utf8');
+    } else if (configOverrides && Object.keys(configOverrides).length > 0) {
+      const existing = await this.loadConfig();
+      const updated = ReqDriveConfigSchema.parse({
+        ...existing,
+        ...configOverrides,
+      });
+      await fs.writeFile(configPath, JSON.stringify(updated, null, 2) + '\n', 'utf8');
     }
   }
 
   async loadConfig(): Promise<ReqDriveConfig> {
     const configPath = path.join(this.requirementsRoot, '.reqdrive.json');
+    let raw: string;
     try {
-      const raw = await fs.readFile(configPath, 'utf8');
-      return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
-    } catch {
-      return { ...DEFAULT_CONFIG };
+      raw = await fs.readFile(configPath, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        return { ...DEFAULT_CONFIG, requirementsDir: this.requirementsDir };
+      }
+      throw err;
     }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      throw new Error(
+        `Invalid JSON in ${configPath}: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+
+    const result = ReqDriveConfigSchema.safeParse(parsed);
+    if (!result.success) {
+      const details = result.error.issues
+        .map((i) => `${i.path.join('.') || 'config'}: ${i.message}`)
+        .join('; ');
+      throw new Error(`Invalid .reqdrive.json configuration: ${details}`);
+    }
+    return result.data;
   }
 
   async loadRawItems(): Promise<ReqItem[]> {
@@ -299,6 +361,16 @@ export class ReqDriveStore {
   }
 
   async createItem(input: CreateItemInput): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'create',
+        summary: `create ${input.type} "${input.title.trim()}"`,
+      },
+      (s) => s.createItemLocal(input)
+    );
+  }
+
+  private async createItemLocal(input: CreateItemInput): Promise<ComputedItem> {
     await this.init();
     const rawItems = await this.loadRawItems();
     const byId = new Map(rawItems.map((i) => [i.id, i]));
@@ -368,6 +440,22 @@ export class ReqDriveStore {
   }
 
   async updateItem(id: string, patch: UpdateItemInput): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'update',
+        itemId: id,
+        targetItemId: id,
+        summary: `update ${id}`,
+        assigneeCheck:
+          patch.assignee !== undefined
+            ? { newAssignee: patch.assignee }
+            : undefined,
+      },
+      (s) => s.updateItemLocal(id, patch)
+    );
+  }
+
+  private async updateItemLocal(id: string, patch: UpdateItemInput): Promise<ComputedItem> {
     const rawItems = await this.loadRawItems();
     const byId = new Map(rawItems.map((i) => [i.id, i]));
     const existing = rawItems.find((i) => i.id.toUpperCase() === id.toUpperCase());
@@ -425,7 +513,20 @@ export class ReqDriveStore {
     return updated;
   }
 
-  async deleteItem(id: string): Promise<void> {
+  async deleteItem(id: string): Promise<MutationSyncResult | undefined> {
+    const { sync } = await this.executeMutation(
+      {
+        action: 'delete',
+        itemId: id,
+        targetItemId: id,
+        summary: `delete ${id}`,
+      },
+      (s) => s.deleteItemLocal(id)
+    );
+    return sync;
+  }
+
+  private async deleteItemLocal(id: string): Promise<void> {
     const rawItems = await this.loadRawItems();
     const existing = rawItems.find((i) => i.id.toUpperCase() === id.toUpperCase());
     if (!existing) throw new Error(`Item ${id} not found`);
@@ -441,6 +542,22 @@ export class ReqDriveStore {
   }
 
   async moveState(
+    id: string,
+    targetState: ItemState,
+    options: MoveOptions = {}
+  ): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'move',
+        itemId: id,
+        targetItemId: id,
+        summary: `move ${id} to ${targetState}`,
+      },
+      (s) => s.moveStateLocal(id, targetState, options)
+    );
+  }
+
+  private async moveStateLocal(
     id: string,
     targetState: ItemState,
     options: MoveOptions = {}
@@ -492,6 +609,18 @@ export class ReqDriveStore {
   }
 
   async resetParentOverride(id: string): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'reset-override',
+        itemId: id,
+        targetItemId: id,
+        summary: `reset state override on ${id}`,
+      },
+      (s) => s.resetParentOverrideLocal(id)
+    );
+  }
+
+  private async resetParentOverrideLocal(id: string): Promise<ComputedItem> {
     const rawItems = await this.loadRawItems();
     const raw = rawItems.find((i) => i.id.toUpperCase() === id.toUpperCase());
     if (!raw) throw new Error(`Item ${id} not found`);
@@ -518,6 +647,22 @@ export class ReqDriveStore {
     index: number,
     checked?: boolean
   ): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'criterion',
+        itemId: id,
+        targetItemId: id,
+        summary: `update criterion ${index} on ${id}`,
+      },
+      (s) => s.toggleCriterionLocal(id, index, checked)
+    );
+  }
+
+  private async toggleCriterionLocal(
+    id: string,
+    index: number,
+    checked?: boolean
+  ): Promise<ComputedItem> {
     const rawItems = await this.loadRawItems();
     const raw = rawItems.find((i) => i.id.toUpperCase() === id.toUpperCase());
     if (!raw) throw new Error(`Item ${id} not found`);
@@ -539,6 +684,18 @@ export class ReqDriveStore {
   }
 
   async addCriterion(id: string, text: string): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'criterion',
+        itemId: id,
+        targetItemId: id,
+        summary: `add criterion to ${id}`,
+      },
+      (s) => s.addCriterionLocal(id, text)
+    );
+  }
+
+  private async addCriterionLocal(id: string, text: string): Promise<ComputedItem> {
     const rawItems = await this.loadRawItems();
     const raw = rawItems.find((i) => i.id.toUpperCase() === id.toUpperCase());
     if (!raw) throw new Error(`Item ${id} not found`);
@@ -561,10 +718,37 @@ export class ReqDriveStore {
     if (branch !== undefined) {
       patch.branch = branch;
     }
-    return this.updateItem(id, patch);
+    return this.executeItemMutation(
+      {
+        action: 'assign',
+        itemId: id,
+        targetItemId: id,
+        summary: assignee ? `assign ${id} to ${assignee}` : `unassign ${id}`,
+        assigneeCheck: { newAssignee: assignee },
+      },
+      (s) => s.updateItemLocal(id, patch)
+    );
   }
 
   async addVerificationEntry(
+    id: string,
+    entry: Omit<VerificationEntry, 'timestamp' | 'author'> & {
+      timestamp?: string;
+      author?: string;
+    }
+  ): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'verify',
+        itemId: id,
+        targetItemId: id,
+        summary: `add verification entry to ${id}`,
+      },
+      (s) => s.addVerificationEntryLocal(id, entry)
+    );
+  }
+
+  private async addVerificationEntryLocal(
     id: string,
     entry: Omit<VerificationEntry, 'timestamp' | 'author'> & {
       timestamp?: string;
@@ -593,6 +777,18 @@ export class ReqDriveStore {
   }
 
   async linkPr(id: string, prUrl: string): Promise<ComputedItem> {
+    return this.executeItemMutation(
+      {
+        action: 'link-pr',
+        itemId: id,
+        targetItemId: id,
+        summary: `link PR to ${id}`,
+      },
+      (s) => s.linkPrLocal(id, prUrl)
+    );
+  }
+
+  private async linkPrLocal(id: string, prUrl: string): Promise<ComputedItem> {
     const rawItems = await this.loadRawItems();
     const raw = rawItems.find((i) => i.id.toUpperCase() === id.toUpperCase());
     if (!raw) throw new Error(`Item ${id} not found`);
@@ -610,6 +806,33 @@ export class ReqDriveStore {
   }
 
   async renumberItem(
+    oldId: string,
+    newId: string,
+    options: RenumberOptions = {}
+  ): Promise<RenumberResult> {
+    const { result, sync, worktreePath } = await this.executeMutation(
+      {
+        action: 'renumber',
+        itemId: oldId,
+        targetItemId: oldId,
+        summary: `renumber ${oldId} to ${newId}`,
+      },
+      (s) => s.renumberItemLocal(oldId, newId, options)
+    );
+    if (!sync) return result;
+    return {
+      ...result,
+      oldFilePath: worktreePath
+        ? this.rewritePathFromWorktree(result.oldFilePath, worktreePath)
+        : result.oldFilePath,
+      newFilePath: worktreePath
+        ? this.rewritePathFromWorktree(result.newFilePath, worktreePath)
+        : result.newFilePath,
+      sync,
+    };
+  }
+
+  private async renumberItemLocal(
     oldId: string,
     newId: string,
     options: RenumberOptions = {}
@@ -755,6 +978,79 @@ export class ReqDriveStore {
   async validate(): Promise<ValidationIssue[]> {
     const rawItems = await this.loadRawItems();
     return validateItems(rawItems);
+  }
+
+  private async executeItemMutation(
+    meta: MutationSyncMeta,
+    mutate: (targetStore: ReqDriveStore) => Promise<ComputedItem>
+  ): Promise<ComputedItem> {
+    const { result, sync, worktreePath } = await this.executeMutation(meta, mutate);
+    if (!sync) return result;
+    return {
+      ...result,
+      filePath: worktreePath
+        ? this.rewritePathFromWorktree(result.filePath, worktreePath)
+        : result.filePath,
+      sync,
+    };
+  }
+
+  private async executeMutation<T>(
+    meta: MutationSyncMeta,
+    mutate: (targetStore: ReqDriveStore) => Promise<T>
+  ): Promise<{ result: T; sync?: MutationSyncResult; worktreePath?: string }> {
+    if (this.options.skipSync) {
+      const result = await mutate(this);
+      return { result };
+    }
+
+    const config = await this.loadConfig();
+    if (config.syncMode === 'local') {
+      const result = await mutate(this);
+      return { result };
+    }
+
+    // Gather lightweight local snapshot info for semantic conflict detection
+    let enrichedMeta = meta;
+    if (meta.targetItemId) {
+      try {
+        const localItem = await this.getItem(meta.targetItemId);
+        enrichedMeta = {
+          ...meta,
+          localItemExisted: Boolean(localItem),
+          assigneeCheck: meta.assigneeCheck
+            ? {
+                ...meta.assigneeCheck,
+                localAssignee: localItem?.assignee,
+              }
+            : undefined,
+        };
+      } catch {
+        // Ignore local read errors; worktree will validate against defaultBranch
+      }
+    }
+
+    return runInWorktree(
+      this.repoRoot,
+      config,
+      enrichedMeta,
+      (worktreePath) =>
+        new ReqDriveStore(worktreePath, config.requirementsDir, { skipSync: true }),
+      mutate,
+      {
+        remote: this.options.remote,
+        prCreator: this.options.prCreator,
+        beforeConflictCheck: this.options.beforeConflictCheck,
+      }
+    );
+  }
+
+  private rewritePathFromWorktree(filePath: string, worktreePath: string): string {
+    const rel = path.relative(worktreePath, filePath);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+      return filePath;
+    }
+    return path.join(this.repoRoot, rel);
   }
 
   private async writeItem(item: ReqItem): Promise<void> {

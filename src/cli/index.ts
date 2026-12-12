@@ -10,7 +10,11 @@ import {
   ITEM_TYPES,
   ItemState,
   ItemType,
+  MutationSyncResult,
   ReqDriveStore,
+  SYNC_MODES,
+  SyncConflictError,
+  SyncMode,
 } from '../core/index.js';
 import { GitHubClient } from '../github/client.js';
 import { AGENT_GUIDE_CONTENT } from './agent-guide.js';
@@ -28,16 +32,33 @@ program
   .command('init')
   .description('Initialize ReqDrive in the current repository')
   .option('--with-agent-guide', 'Also write requirements/REQDRIVE.md for AI agents')
-  .action(async (opts: { withAgentGuide?: boolean }) => {
-    const store = await ReqDriveStore.fromCwd();
-    await store.init();
-    console.log(`Initialized ReqDrive at ${store.requirementsRoot}`);
-    if (opts.withAgentGuide) {
-      const guidePath = path.join(store.requirementsRoot, 'REQDRIVE.md');
-      await fs.writeFile(guidePath, AGENT_GUIDE_CONTENT, 'utf8');
-      console.log(`Created AI agent guide at ${guidePath}`);
+  .option('--default-branch <branch>', 'Default branch for remote sync (default: main)')
+  .option(
+    '--sync-mode <mode>',
+    `Mutation sync mode (${SYNC_MODES.join('|')})`
+  )
+  .action(
+    async (opts: {
+      withAgentGuide?: boolean;
+      defaultBranch?: string;
+      syncMode?: string;
+    }) => {
+      if (opts.syncMode && !SYNC_MODES.includes(opts.syncMode as SyncMode)) {
+        fail(`Invalid sync mode "${opts.syncMode}". Must be one of: ${SYNC_MODES.join(', ')}`);
+      }
+      const store = await ReqDriveStore.fromCwd();
+      const overrides: { defaultBranch?: string; syncMode?: SyncMode } = {};
+      if (opts.defaultBranch) overrides.defaultBranch = opts.defaultBranch;
+      if (opts.syncMode) overrides.syncMode = opts.syncMode as SyncMode;
+      await store.init(Object.keys(overrides).length > 0 ? overrides : undefined);
+      console.log(`Initialized ReqDrive at ${store.requirementsRoot}`);
+      if (opts.withAgentGuide) {
+        const guidePath = path.join(store.requirementsRoot, 'REQDRIVE.md');
+        await fs.writeFile(guidePath, AGENT_GUIDE_CONTENT, 'utf8');
+        console.log(`Created AI agent guide at ${guidePath}`);
+      }
     }
-  });
+  );
 
 program
   .command('ui')
@@ -243,6 +264,7 @@ program
         console.log(JSON.stringify(created, null, 2));
       } else {
         console.log(`Created ${created.id}: ${created.title} (${created.filePath})`);
+        printSyncResult(created.sync);
       }
     }
   );
@@ -286,6 +308,7 @@ program
         console.log(JSON.stringify(updated, null, 2));
       } else {
         console.log(`Updated ${updated.id}: ${updated.title}`);
+        printSyncResult(updated.sync);
       }
     }
   );
@@ -328,8 +351,10 @@ program
         console.log(JSON.stringify(updated, null, 2));
       } else if (updated.assignee) {
         console.log(`Assigned ${updated.id} -> ${updated.assignee}`);
+        printSyncResult(updated.sync);
       } else {
         console.log(`Unassigned ${updated.id}`);
+        printSyncResult(updated.sync);
       }
     }
   );
@@ -337,10 +362,16 @@ program
 program
   .command('delete <id>')
   .description('Delete an item (fails if it has children)')
-  .action(async (id: string) => {
+  .option('--json', 'Output JSON')
+  .action(async (id: string, opts: { json?: boolean }) => {
     const store = await ReqDriveStore.fromCwd();
-    await store.deleteItem(id);
-    console.log(`Deleted ${id}`);
+    const sync = await store.deleteItem(id);
+    if (opts.json) {
+      console.log(JSON.stringify({ deleted: id, ...(sync ? { sync } : {}) }, null, 2));
+    } else {
+      console.log(`Deleted ${id}`);
+      printSyncResult(sync);
+    }
   });
 
 program
@@ -370,6 +401,7 @@ program
           console.log(JSON.stringify(moved, null, 2));
         } else {
           console.log(`Moved ${moved.id} -> ${moved.effective_state}`);
+          printSyncResult(moved.sync);
         }
       } catch (err) {
         if (err instanceof HardBlockError) {
@@ -412,6 +444,7 @@ program
       console.log(JSON.stringify(updated, null, 2));
     } else {
       console.log(`Reset ${updated.id} to auto rollup (${updated.effective_state})`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -430,6 +463,7 @@ program
     } else {
       const c = updated.acceptance_criteria[idx];
       console.log(`${updated.id} [${c.checked ? 'x' : ' '}] ${c.text}`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -444,6 +478,7 @@ program
       console.log(JSON.stringify(updated, null, 2));
     } else {
       console.log(`Added criterion to ${updated.id}`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -469,6 +504,7 @@ program
         console.log(JSON.stringify(updated, null, 2));
       } else {
         console.log(`Logged verification entry on ${updated.id}`);
+        printSyncResult(updated.sync);
       }
     }
   );
@@ -484,6 +520,7 @@ program
       console.log(JSON.stringify(updated, null, 2));
     } else {
       console.log(`Linked ${url} to ${updated.id}`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -546,6 +583,7 @@ program
       } else if (result.updatedReferences.length > 0) {
         console.log(`  Updated references in: ${result.updatedReferences.join(', ')}`);
       }
+      printSyncResult(result.sync);
     }
   );
 
@@ -587,6 +625,25 @@ function printItemLine(item: ComputedItem) {
   );
 }
 
+function printSyncResult(sync?: MutationSyncResult) {
+  if (!sync || sync.mode === 'local') return;
+  if (sync.noChanges) {
+    console.log(`Sync (${sync.mode}): no file changes to commit.`);
+    return;
+  }
+  if (sync.prUrl) {
+    const autoMergeNote =
+      sync.mode === 'pr-auto-merge'
+        ? sync.autoMergeEnabled
+          ? ' (auto-merge enabled)'
+          : ` (auto-merge not enabled: ${sync.autoMergeWarning ?? 'unknown reason'})`
+        : '';
+    console.log(`PR: ${sync.prUrl}${autoMergeNote}`);
+  } else if (sync.mode === 'direct-push' && sync.commitSha) {
+    console.log(`Pushed to ${sync.defaultBranch} (${sync.commitSha.slice(0, 7)})`);
+  }
+}
+
 function openBrowser(url: string) {
   const cmd =
     process.platform === 'darwin'
@@ -603,6 +660,10 @@ function fail(message: string): never {
 }
 
 program.parseAsync(process.argv).catch((err) => {
+  if (err instanceof SyncConflictError) {
+    console.error(`SYNC CONFLICT (${err.defaultBranch}): ${err.message}`);
+    process.exit(3);
+  }
   console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 });

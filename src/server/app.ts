@@ -7,6 +7,7 @@ import {
   HardBlockError,
   ItemState,
   ReqDriveStore,
+  SyncConflictError,
   TransitionBlockReason,
 } from '../core/index.js';
 import { GitHubClient } from '../github/client.js';
@@ -65,11 +66,13 @@ export async function startWebServer(
     try {
       const items = await store.listItems();
       const issues = await store.validate();
+      const config = await store.loadConfig();
       const currentUser = (await store.resolveDefaultAuthor('')) || undefined;
       res.json({
         repoName: path.basename(store.repoRoot),
         repoRoot: store.repoRoot,
         currentUser,
+        config,
         items,
         prs: gh.getAllCached(),
         blockedMerges: lastBlockedMerges,
@@ -102,9 +105,13 @@ export async function startWebServer(
 
   app.delete('/api/items/:id', async (req: Request, res: Response) => {
     try {
-      await store.deleteItem(String(req.params.id));
+      const sync = await store.deleteItem(String(req.params.id));
       broadcastUpdate();
-      res.status(204).end();
+      if (sync) {
+        res.status(200).json({ deleted: String(req.params.id), sync });
+      } else {
+        res.status(204).end();
+      }
     } catch (err) {
       handleError(res, err);
     }
@@ -251,6 +258,15 @@ function handleError(res: Response, err: unknown) {
       targetState: err.targetState,
       message: err.message,
       reasons: err.reasons,
+    });
+    return;
+  }
+  if (err instanceof SyncConflictError) {
+    res.status(409).json({
+      error: 'SYNC_CONFLICT',
+      defaultBranch: err.defaultBranch,
+      conflictingFiles: err.conflictingFiles,
+      message: err.message,
     });
     return;
   }

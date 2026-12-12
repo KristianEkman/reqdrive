@@ -6,6 +6,7 @@ import {
   ITEM_STATES,
   ITEM_TYPES,
   ReqDriveStore,
+  SyncConflictError,
 } from '../core/index.js';
 import { GitHubClient } from '../github/client.js';
 
@@ -338,6 +339,26 @@ function okJson(data: unknown) {
 }
 
 function errText(err: unknown) {
+  if (err instanceof SyncConflictError) {
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              error: 'SYNC_CONFLICT',
+              defaultBranch: err.defaultBranch,
+              conflictingFiles: err.conflictingFiles,
+              message: err.message,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
   const message = err instanceof Error ? err.message : String(err);
   return {
     isError: true,
