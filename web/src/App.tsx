@@ -87,6 +87,10 @@ export function App() {
     try {
       const res = await api.syncGitHub();
       await loadState();
+      const pendingCount = Object.values(res.pendingPrs ?? {}).reduce(
+        (sum, list) => sum + list.length,
+        0
+      );
       if (res.autoTransitioned.length > 0) {
         showToast(
           `Synced GitHub — moved ${res.autoTransitioned.map((t) => t.id).join(', ')} to Done`
@@ -96,6 +100,8 @@ export function App() {
           `Synced GitHub — ${res.blockedMerges.length} merged PR(s) still need verification`,
           'error'
         );
+      } else if (pendingCount > 0) {
+        showToast(`GitHub PR statuses updated (${pendingCount} pending PR${pendingCount === 1 ? '' : 's'})`);
       } else {
         showToast('GitHub PR statuses updated');
       }
@@ -402,6 +408,7 @@ export function App() {
             items={filteredItems}
             allItems={allItems}
             prs={state?.prs ?? {}}
+            pendingPrs={state?.pendingPrs ?? {}}
             blockedMerges={state?.blockedMerges ?? []}
             currentUser={state?.currentUser}
             assigningIds={assigningIds}
@@ -417,6 +424,7 @@ export function App() {
             items={boardItems}
             allItems={allItems}
             prs={state?.prs ?? {}}
+            pendingPrs={state?.pendingPrs ?? {}}
             blockedMerges={state?.blockedMerges ?? []}
             currentUser={state?.currentUser}
             assigningIds={assigningIds}
@@ -434,6 +442,7 @@ export function App() {
           item={selectedItem}
           allItems={allItems}
           prs={state?.prs ?? {}}
+          pendingPrs={state?.pendingPrs ?? {}}
           currentUser={state?.currentUser}
           onClose={() => setSelectedId(null)}
           onMove={handleMove}

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { CheckSquare, AlertCircle } from 'lucide-react';
-import { BlockedMerge, ComputedItem, ITEM_STATES, ItemState, PRInfo } from '../types';
-import { AssigneeBadge, AssignMeButton, BlockedBadge, PrBadge, TypeBadge } from './Badges';
+import { BlockedMerge, ComputedItem, ITEM_STATES, ItemState, PRInfo, PendingPrInfo } from '../types';
+import { AssigneeBadge, AssignMeButton, BlockedBadge, PendingPrBadge, PrBadge, TypeBadge } from './Badges';
 
 interface KanbanBoardProps {
   items: ComputedItem[];
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
   blockedMerges: BlockedMerge[];
   currentUser?: string;
   assigningIds: Set<string>;
@@ -27,6 +28,7 @@ export function KanbanBoard({
   items,
   allItems,
   prs,
+  pendingPrs,
   blockedMerges,
   currentUser,
   assigningIds,
@@ -150,6 +152,12 @@ export function KanbanBoard({
                       {item.prs.map((url) => (
                         <PrBadge key={url} url={url} info={prs[url]} />
                       ))}
+
+                      {(pendingPrs[item.id.toUpperCase()] ?? [])
+                        .filter((pr) => !item.prs.includes(pr.url))
+                        .map((pr) => (
+                          <PendingPrBadge key={pr.url} pr={pr} />
+                        ))}
 
                       {mergeWarning && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">

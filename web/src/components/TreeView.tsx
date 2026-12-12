@@ -6,13 +6,22 @@ import {
   CheckSquare,
   AlertCircle,
 } from 'lucide-react';
-import { BlockedMerge, ComputedItem, ItemType, PRInfo } from '../types';
-import { AssigneeBadge, AssignMeButton, BlockedBadge, PrBadge, StateBadge, TypeBadge } from './Badges';
+import { BlockedMerge, ComputedItem, ItemType, PRInfo, PendingPrInfo } from '../types';
+import {
+  AssigneeBadge,
+  AssignMeButton,
+  BlockedBadge,
+  PendingPrBadge,
+  PrBadge,
+  StateBadge,
+  TypeBadge,
+} from './Badges';
 
 interface TreeViewProps {
   items: ComputedItem[];
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
   blockedMerges: BlockedMerge[];
   currentUser?: string;
   assigningIds: Set<string>;
@@ -26,6 +35,7 @@ export function TreeView({
   items,
   allItems,
   prs,
+  pendingPrs,
   blockedMerges,
   currentUser,
   assigningIds,
@@ -150,6 +160,11 @@ export function TreeView({
           {sub.prs.map((url) => (
             <PrBadge key={url} url={url} info={prs[url]} />
           ))}
+          {(pendingPrs[sub.id.toUpperCase()] ?? [])
+            .filter((pr) => !sub.prs.includes(pr.url))
+            .map((pr) => (
+              <PendingPrBadge key={pr.url} pr={pr} />
+            ))}
           <BlockedBadge blockers={sub.unresolved_blockers} />
           {totalCrit > 0 && (
             <span

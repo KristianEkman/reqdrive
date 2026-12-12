@@ -1,4 +1,4 @@
-import { ApiHardBlockError, AppState, ComputedItem, ItemState, ItemType } from './types';
+import { ApiHardBlockError, AppState, ComputedItem, ItemState, ItemType, PendingPrInfo } from './types';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -100,6 +100,7 @@ export const api = {
 
   syncGitHub: () =>
     request<{
+      pendingPrs?: Record<string, PendingPrInfo[]>;
       autoTransitioned: { id: string; pr: string }[];
       blockedMerges: { id: string; pr: string; reasons: unknown[] }[];
     }>('/api/sync', { method: 'POST' }),

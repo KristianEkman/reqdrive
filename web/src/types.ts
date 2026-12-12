@@ -47,6 +47,7 @@ export interface PRInfo {
   url: string;
   number?: number;
   title?: string;
+  author?: string;
   state: 'OPEN' | 'CLOSED' | 'MERGED' | 'UNKNOWN';
   isDraft?: boolean;
   reviewDecision?: string | null;
@@ -54,6 +55,19 @@ export interface PRInfo {
   mergedAt?: string | null;
   error?: string;
   fetchedAt: string;
+}
+
+export interface PendingPrInfo {
+  itemId: string;
+  url: string;
+  number: number;
+  title: string;
+  author?: string;
+  headRefName: string;
+  action?: string;
+  isDraft?: boolean;
+  checksStatus?: 'PASSING' | 'FAILING' | 'PENDING' | 'NONE';
+  createdAt?: string;
 }
 
 export interface TransitionBlockReason {
@@ -80,6 +94,7 @@ export interface AppState {
   currentUser?: string;
   items: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
   blockedMerges: BlockedMerge[];
   issues: ValidationIssue[];
 }

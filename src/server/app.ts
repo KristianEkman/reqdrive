@@ -50,6 +50,22 @@ export async function startWebServer(
     debounceTimer = setTimeout(broadcastUpdate, 120);
   });
 
+  const refreshPendingPrsInBackground = () => {
+    void store
+      .listItems()
+      .then((items) => {
+        const knownIds = new Set(items.map((i) => i.id.toUpperCase()));
+        return gh.fetchPendingPrs(store.repoRoot, true, knownIds);
+      })
+      .then(() => {
+        broadcastUpdate();
+      })
+      .catch(() => undefined);
+  };
+
+  // Warm pending PR cache on server start without blocking startup
+  refreshPendingPrsInBackground();
+
   app.get('/api/events', (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -75,6 +91,7 @@ export async function startWebServer(
         config,
         items,
         prs: gh.getAllCached(),
+        pendingPrs: gh.getCachedPendingPrs(),
         blockedMerges: lastBlockedMerges,
         issues,
       });
@@ -87,6 +104,7 @@ export async function startWebServer(
     try {
       const created = await store.createItem(req.body);
       broadcastUpdate();
+      if (created.sync?.prUrl) refreshPendingPrsInBackground();
       res.status(201).json(created);
     } catch (err) {
       handleError(res, err);
@@ -97,6 +115,7 @@ export async function startWebServer(
     try {
       const updated = await store.updateItem(String(req.params.id), req.body);
       broadcastUpdate();
+      if (updated.sync?.prUrl) refreshPendingPrsInBackground();
       res.json(updated);
     } catch (err) {
       handleError(res, err);
@@ -131,6 +150,7 @@ export async function startWebServer(
         author,
       });
       broadcastUpdate();
+      if (moved.sync?.prUrl) refreshPendingPrsInBackground();
       res.json(moved);
     } catch (err) {
       handleError(res, err);

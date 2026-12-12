@@ -16,6 +16,7 @@ import {
   ITEM_STATES,
   ItemState,
   PRInfo,
+  PendingPrInfo,
 } from '../types';
 import { api } from '../api';
 import { StateBadge, TypeBadge } from './Badges';
@@ -24,6 +25,7 @@ interface DetailDrawerProps {
   item: ComputedItem;
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
   currentUser?: string;
   onClose: () => void;
   onMove: (id: string, targetState: ItemState) => Promise<void>;
@@ -36,6 +38,7 @@ export function DetailDrawer({
   item,
   allItems,
   prs,
+  pendingPrs,
   currentUser,
   onClose,
   onMove,
@@ -547,6 +550,40 @@ export function DetailDrawer({
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
             GitHub Pull Requests
           </h3>
+          {((pendingPrs[item.id.toUpperCase()] ?? []).filter((p) => !item.prs.includes(p.url))).length > 0 && (
+            <div className="mb-2 space-y-2">
+              {(pendingPrs[item.id.toUpperCase()] ?? [])
+                .filter((p) => !item.prs.includes(p.url))
+                .map((pr) => (
+                  <div
+                    key={pr.url}
+                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5"
+                  >
+                    <a
+                      href={pr.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-800 hover:underline dark:text-amber-300"
+                    >
+                      <GitPullRequest className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        #{pr.number} {pr.title}
+                      </span>
+                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </a>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-amber-800/80 dark:text-amber-300/80">
+                      <span className="font-semibold">
+                        {pr.action === 'assign' ? 'Pending claim PR' : 'Pending PR'}
+                      </span>
+                      {pr.author && <span>by @{pr.author}</span>}
+                      {pr.checksStatus && pr.checksStatus !== 'NONE' && (
+                        <span>CI: {pr.checksStatus}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
           {item.prs.length > 0 && (
             <div className="mb-2 space-y-2">
               {item.prs.map((url) => {
@@ -574,6 +611,7 @@ export function DetailDrawer({
                       {info && (
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
                           <span className="font-semibold">{info.state}</span>
+                          {info.author && <span>by @{info.author}</span>}
                           {info.isDraft && <span>Draft</span>}
                           {info.checksStatus && info.checksStatus !== 'NONE' && (
                             <span className="inline-flex items-center gap-1">

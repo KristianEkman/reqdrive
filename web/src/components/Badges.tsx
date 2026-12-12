@@ -14,7 +14,7 @@ import {
   UserPlus,
   XCircle,
 } from 'lucide-react';
-import { ItemState, ItemType, PRInfo } from '../types';
+import { ItemState, ItemType, PRInfo, PendingPrInfo } from '../types';
 
 const STATE_STYLES: Record<ItemState, string> = {
   Preparing: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/25',
@@ -93,16 +93,58 @@ export function PrBadge({ url, info }: { url: string; info?: PRInfo }) {
       target="_blank"
       rel="noreferrer"
       onClick={(e) => e.stopPropagation()}
+      onDragStart={(e) => e.stopPropagation()}
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium hover:underline ${style}`}
-      title={info?.title ? `${info.title} (${info.state})` : url}
+      title={
+        info?.title
+          ? `${info.title} (${info.state})${info.author ? ` — by @${info.author}` : ''}`
+          : url
+      }
     >
-      <Icon className="h-3 w-3" />
-      {label}
+      <Icon className="h-3 w-3" aria-hidden="true" />
+      <span>{label}</span>
+      {info?.author && <span className="opacity-80">@{info.author}</span>}
       {info?.checksStatus === 'PASSING' && (
-        <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+        <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden="true" />
       )}
-      {info?.checksStatus === 'FAILING' && <XCircle className="h-3 w-3 text-rose-500" />}
-      {info?.checksStatus === 'PENDING' && <Clock className="h-3 w-3 text-amber-500" />}
+      {info?.checksStatus === 'FAILING' && (
+        <XCircle className="h-3 w-3 text-rose-500" aria-hidden="true" />
+      )}
+      {info?.checksStatus === 'PENDING' && (
+        <Clock className="h-3 w-3 text-amber-500" aria-hidden="true" />
+      )}
+    </a>
+  );
+}
+
+export function PendingPrBadge({ pr }: { pr: PendingPrInfo }) {
+  const kindLabel = pr.action === 'assign' ? 'Claim PR' : 'Pending PR';
+  const ariaText = `${kindLabel} #${pr.number}${pr.author ? ` by @${pr.author}` : ''}: ${pr.title}`;
+  return (
+    <a
+      href={pr.url}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      onDragStart={(e) => e.stopPropagation()}
+      aria-label={ariaText}
+      title={`${pr.title}${pr.author ? ` — by @${pr.author}` : ''} (${pr.headRefName})`}
+      className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 dark:text-amber-300"
+    >
+      <GitPullRequest className="h-3 w-3" aria-hidden="true" />
+      <span>
+        {kindLabel} #{pr.number}
+      </span>
+      {pr.author && <span className="opacity-85">by @{pr.author}</span>}
+      {pr.checksStatus === 'PASSING' && (
+        <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+      )}
+      {pr.checksStatus === 'FAILING' && (
+        <XCircle className="h-3 w-3 text-rose-500" aria-hidden="true" />
+      )}
+      {pr.checksStatus === 'PENDING' && (
+        <Clock className="h-3 w-3 text-amber-500" aria-hidden="true" />
+      )}
     </a>
   );
 }

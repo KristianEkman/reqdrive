@@ -18,6 +18,7 @@ import {
 } from '../core/index.js';
 import { GitHubClient } from '../github/client.js';
 import { AGENT_GUIDE_CONTENT } from './agent-guide.js';
+import { buildCiWorkflowContent, CI_WORKFLOW_RELATIVE_PATH } from './ci-workflow.js';
 import { startMcpServer } from '../mcp/server.js';
 import { startWebServer } from '../server/app.js';
 
@@ -32,6 +33,7 @@ program
   .command('init')
   .description('Initialize ReqDrive in the current repository')
   .option('--with-agent-guide', 'Also write requirements/REQDRIVE.md for AI agents')
+  .option('--with-ci', 'Also scaffold .github/workflows/reqdrive-validate.yml for PR validation')
   .option('--default-branch <branch>', 'Default branch for remote sync (default: main)')
   .option(
     '--sync-mode <mode>',
@@ -40,6 +42,7 @@ program
   .action(
     async (opts: {
       withAgentGuide?: boolean;
+      withCi?: boolean;
       defaultBranch?: string;
       syncMode?: string;
     }) => {
@@ -56,6 +59,17 @@ program
         const guidePath = path.join(store.requirementsRoot, 'REQDRIVE.md');
         await fs.writeFile(guidePath, AGENT_GUIDE_CONTENT, 'utf8');
         console.log(`Created AI agent guide at ${guidePath}`);
+      }
+      if (opts.withCi) {
+        const config = await store.loadConfig();
+        const workflowPath = path.join(store.repoRoot, CI_WORKFLOW_RELATIVE_PATH);
+        await fs.mkdir(path.dirname(workflowPath), { recursive: true });
+        await fs.writeFile(
+          workflowPath,
+          buildCiWorkflowContent(config.requirementsDir),
+          'utf8'
+        );
+        console.log(`Created GitHub Actions workflow at ${workflowPath}`);
       }
     }
   );
