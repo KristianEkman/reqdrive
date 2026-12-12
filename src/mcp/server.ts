@@ -6,6 +6,7 @@ import {
   ITEM_STATES,
   ITEM_TYPES,
   ReqDriveStore,
+  SyncConflictError,
 } from '../core/index.js';
 import { GitHubClient } from '../github/client.js';
 
@@ -23,14 +24,17 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       type: z.enum(ITEM_TYPES).optional().describe('Filter by item type'),
       state: z.enum(ITEM_STATES).optional().describe('Filter by effective state'),
       parent: z.string().optional().describe('Filter by parent ID'),
+      assignee: z.string().optional().describe('Filter by assignee'),
+      unassigned: z.boolean().optional().describe('Show only unassigned items'),
     },
-    async ({ type, state, parent }) => {
-      let items = await store.listItems();
-      if (type) items = items.filter((i) => i.type === type);
-      if (state) items = items.filter((i) => i.effective_state === state);
-      if (parent) {
-        items = items.filter((i) => i.parent?.toUpperCase() === parent.toUpperCase());
-      }
+    async ({ type, state, parent, assignee, unassigned }) => {
+      const items = await store.listItems({
+        type,
+        state,
+        parent,
+        assignee,
+        unassigned,
+      });
       return okJson(items);
     }
   );
@@ -39,7 +43,7 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
     'get_item',
     'Get full details of a specific epic, feature, or subtask by ID.',
     {
-      id: z.string().describe('Item ID, e.g. EPIC-001, FEAT-001, SUB-001'),
+      id: z.string().describe('Item ID, e.g. EPIC-1, FEAT-1-1, SUB-1-1-1'),
     },
     async ({ id }) => {
       const item = await store.getItem(id);
@@ -50,10 +54,16 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
 
   server.tool(
     'get_ready_subtasks',
-    'Return all subtasks currently in Todo with no unresolved blocked_by dependencies.',
-    {},
-    async () => {
-      const ready = await store.getReadySubtasks();
+    'Return all subtasks currently in Todo with no unresolved blocked_by dependencies, optionally filtered by assignee or unassigned.',
+    {
+      assignee: z.string().optional().describe('Filter ready subtasks by assignee'),
+      unassigned: z
+        .boolean()
+        .optional()
+        .describe('Show only unassigned ready subtasks'),
+    },
+    async ({ assignee, unassigned }) => {
+      const ready = await store.getReadySubtasks({ assignee, unassigned });
       return okJson(ready);
     }
   );
@@ -68,6 +78,8 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       description: z.string().optional(),
       state: z.enum(ITEM_STATES).optional(),
       order: z.number().optional(),
+      assignee: z.string().optional().describe('Assignee / owner'),
+      branch: z.string().optional().describe('Associated git branch'),
       blocked_by: z.array(z.string()).optional(),
       acceptance_criteria: z.array(z.string()).optional(),
     },
@@ -90,12 +102,32 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       parent: z.string().nullable().optional(),
       description: z.string().optional(),
       order: z.number().optional(),
+      assignee: z.string().nullable().optional().describe('Assignee name or null to unassign'),
+      branch: z.string().nullable().optional().describe('Git branch name or null to clear'),
       blocked_by: z.array(z.string()).optional(),
       prs: z.array(z.string()).optional(),
     },
     async ({ id, ...patch }) => {
       try {
         const updated = await store.updateItem(id, patch);
+        return okJson(updated);
+      } catch (err) {
+        return errText(err);
+      }
+    }
+  );
+
+  server.tool(
+    'assign_item',
+    'Assign an owner to an item, or pass null to unassign.',
+    {
+      id: z.string(),
+      assignee: z.string().nullable().describe('Assignee name, or null to unassign'),
+      branch: z.string().nullable().optional().describe('Optional associated git branch'),
+    },
+    async ({ id, assignee, branch }) => {
+      try {
+        const updated = await store.assignItem(id, assignee, branch);
         return okJson(updated);
       } catch (err) {
         return errText(err);
@@ -111,14 +143,17 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
       state: z.enum(ITEM_STATES),
       force: z.boolean().optional().describe('Bypass hard block (requires reason)'),
       reason: z.string().optional().describe('Audit reason when force=true'),
-      author: z.string().optional().describe('Author or agent name'),
+      author: z
+        .string()
+        .optional()
+        .describe('Author or agent name (defaults to git config user.name)'),
     },
     async ({ id, state, force, reason, author }) => {
       try {
         const moved = await store.moveState(id, state, {
           force,
           reason,
-          author: author ?? 'ai-agent',
+          author,
         });
         return okJson(moved);
       } catch (err) {
@@ -204,7 +239,10 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
     {
       id: z.string(),
       note: z.string().min(1),
-      author: z.string().optional().default('ai-agent'),
+      author: z
+        .string()
+        .optional()
+        .describe('Author or agent name (defaults to git config user.name)'),
       pr: z.string().optional(),
     },
     async ({ id, note, author, pr }) => {
@@ -258,6 +296,29 @@ export async function startMcpServer(store: ReqDriveStore): Promise<void> {
   );
 
   server.tool(
+    'renumber_item',
+    'Renumber an item to a new ID, renaming its file and updating parent and blocked_by references.',
+    {
+      old_id: z.string().min(1),
+      new_id: z.string().min(1),
+      file_path: z
+        .string()
+        .optional()
+        .describe('Specific file path when disambiguating a duplicate-ID collision'),
+    },
+    async ({ old_id, new_id, file_path }) => {
+      try {
+        const result = await store.renumberItem(old_id, new_id, {
+          filePath: file_path,
+        });
+        return okJson(result);
+      } catch (err) {
+        return errText(err);
+      }
+    }
+  );
+
+  server.tool(
     'validate_requirements',
     'Validate all requirement files for schema, parent, and dependency cycle issues.',
     {},
@@ -278,6 +339,26 @@ function okJson(data: unknown) {
 }
 
 function errText(err: unknown) {
+  if (err instanceof SyncConflictError) {
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text' as const,
+          text: JSON.stringify(
+            {
+              error: 'SYNC_CONFLICT',
+              defaultBranch: err.defaultBranch,
+              conflictingFiles: err.conflictingFiles,
+              message: err.message,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
   const message = err instanceof Error ? err.message : String(err);
   return {
     isError: true,

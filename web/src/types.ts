@@ -26,6 +26,8 @@ export interface ComputedItem {
   derived_state?: ItemState;
   effective_state: ItemState;
   order: number;
+  assignee?: string;
+  branch?: string;
   blocked_by: string[];
   unresolved_blockers: string[];
   prs: string[];
@@ -45,6 +47,7 @@ export interface PRInfo {
   url: string;
   number?: number;
   title?: string;
+  author?: string;
   state: 'OPEN' | 'CLOSED' | 'MERGED' | 'UNKNOWN';
   isDraft?: boolean;
   reviewDecision?: string | null;
@@ -52,6 +55,19 @@ export interface PRInfo {
   mergedAt?: string | null;
   error?: string;
   fetchedAt: string;
+}
+
+export interface PendingPrInfo {
+  itemId: string;
+  url: string;
+  number: number;
+  title: string;
+  author?: string;
+  headRefName: string;
+  action?: string;
+  isDraft?: boolean;
+  checksStatus?: 'PASSING' | 'FAILING' | 'PENDING' | 'NONE';
+  createdAt?: string;
 }
 
 export interface TransitionBlockReason {
@@ -75,8 +91,10 @@ export interface ValidationIssue {
 export interface AppState {
   repoName: string;
   repoRoot: string;
+  currentUser?: string;
   items: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
   blockedMerges: BlockedMerge[];
   issues: ValidationIssue[];
 }

@@ -7,6 +7,7 @@ import {
   HardBlockError,
   ItemState,
   ReqDriveStore,
+  SyncConflictError,
   TransitionBlockReason,
 } from '../core/index.js';
 import { GitHubClient } from '../github/client.js';
@@ -49,6 +50,22 @@ export async function startWebServer(
     debounceTimer = setTimeout(broadcastUpdate, 120);
   });
 
+  const refreshPendingPrsInBackground = () => {
+    void store
+      .listItems()
+      .then((items) => {
+        const knownIds = new Set(items.map((i) => i.id.toUpperCase()));
+        return gh.fetchPendingPrs(store.repoRoot, true, knownIds);
+      })
+      .then(() => {
+        broadcastUpdate();
+      })
+      .catch(() => undefined);
+  };
+
+  // Warm pending PR cache on server start without blocking startup
+  refreshPendingPrsInBackground();
+
   app.get('/api/events', (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache');
@@ -65,11 +82,16 @@ export async function startWebServer(
     try {
       const items = await store.listItems();
       const issues = await store.validate();
+      const config = await store.loadConfig();
+      const currentUser = (await store.resolveDefaultAuthor('')) || undefined;
       res.json({
         repoName: path.basename(store.repoRoot),
         repoRoot: store.repoRoot,
+        currentUser,
+        config,
         items,
         prs: gh.getAllCached(),
+        pendingPrs: gh.getCachedPendingPrs(),
         blockedMerges: lastBlockedMerges,
         issues,
       });
@@ -82,6 +104,7 @@ export async function startWebServer(
     try {
       const created = await store.createItem(req.body);
       broadcastUpdate();
+      if (created.sync?.prUrl) refreshPendingPrsInBackground();
       res.status(201).json(created);
     } catch (err) {
       handleError(res, err);
@@ -92,6 +115,7 @@ export async function startWebServer(
     try {
       const updated = await store.updateItem(String(req.params.id), req.body);
       broadcastUpdate();
+      if (updated.sync?.prUrl) refreshPendingPrsInBackground();
       res.json(updated);
     } catch (err) {
       handleError(res, err);
@@ -100,9 +124,13 @@ export async function startWebServer(
 
   app.delete('/api/items/:id', async (req: Request, res: Response) => {
     try {
-      await store.deleteItem(String(req.params.id));
+      const sync = await store.deleteItem(String(req.params.id));
       broadcastUpdate();
-      res.status(204).end();
+      if (sync) {
+        res.status(200).json({ deleted: String(req.params.id), sync });
+      } else {
+        res.status(204).end();
+      }
     } catch (err) {
       handleError(res, err);
     }
@@ -119,9 +147,10 @@ export async function startWebServer(
       const moved = await store.moveState(String(req.params.id), state, {
         force,
         reason,
-        author: author ?? 'ui-user',
+        author,
       });
       broadcastUpdate();
+      if (moved.sync?.prUrl) refreshPendingPrsInBackground();
       res.json(moved);
     } catch (err) {
       handleError(res, err);
@@ -169,7 +198,7 @@ export async function startWebServer(
         body: string;
       };
       const updated = await store.addVerificationEntry(String(req.params.id), {
-        author: author ?? 'user',
+        author,
         pr,
         body,
       });
@@ -249,6 +278,15 @@ function handleError(res: Response, err: unknown) {
       targetState: err.targetState,
       message: err.message,
       reasons: err.reasons,
+    });
+    return;
+  }
+  if (err instanceof SyncConflictError) {
+    res.status(409).json({
+      error: 'SYNC_CONFLICT',
+      defaultBranch: err.defaultBranch,
+      conflictingFiles: err.conflictingFiles,
+      message: err.message,
     });
     return;
   }

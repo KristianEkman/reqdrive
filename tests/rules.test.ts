@@ -4,6 +4,7 @@ import {
   computeAllItems,
   computeDerivedState,
   detectDependencyCycle,
+  validateItems,
 } from '../src/core/rules.js';
 import { ReqItem } from '../src/core/types.js';
 
@@ -125,5 +126,65 @@ describe('Hard blocks & cycle detection', () => {
       'SUB-003',
     ]);
     expect(detectDependencyCycle(map, 'SUB-003', [])).toBeNull();
+  });
+});
+
+describe('Duplicate-ID validation', () => {
+  it('reports an error when two requirement files share the same ID', () => {
+    const items: ReqItem[] = [
+      makeItem({
+        id: 'EPIC-001',
+        type: 'epic',
+        filePath: '/repo/requirements/epics/EPIC-001-core.md',
+      }),
+      makeItem({
+        id: 'FEAT-001-001',
+        type: 'feature',
+        parent: 'EPIC-001',
+        filePath: '/repo/requirements/features/FEAT-001-001-auth.md',
+      }),
+      makeItem({
+        id: 'SUB-001-001-001',
+        type: 'subtask',
+        parent: 'FEAT-001-001',
+        filePath: '/repo/requirements/subtasks/SUB-001-001-001-login.md',
+      }),
+      makeItem({
+        id: 'SUB-001-001-001',
+        type: 'subtask',
+        parent: 'FEAT-001-001',
+        filePath: '/repo/requirements/subtasks/SUB-001-001-001-logout.md',
+      }),
+    ];
+
+    const issues = validateItems(items);
+    const dupErrors = issues.filter(
+      (i) => i.level === 'error' && i.message.includes('Duplicate item ID')
+    );
+    expect(dupErrors).toHaveLength(1);
+    expect(dupErrors[0].itemId).toBe('SUB-001-001-001');
+    expect(dupErrors[0].message).toContain('SUB-001-001-001-login.md');
+    expect(dupErrors[0].message).toContain('SUB-001-001-001-logout.md');
+  });
+
+  it('catches case-insensitive duplicate IDs', () => {
+    const items: ReqItem[] = [
+      makeItem({
+        id: 'EPIC-001',
+        type: 'epic',
+        filePath: '/repo/requirements/epics/EPIC-001-a.md',
+      }),
+      makeItem({
+        id: 'epic-001',
+        type: 'epic',
+        filePath: '/repo/requirements/epics/epic-001-b.md',
+      }),
+    ];
+
+    const issues = validateItems(items);
+    const dupErrors = issues.filter(
+      (i) => i.level === 'error' && i.message.includes('Duplicate item ID')
+    );
+    expect(dupErrors).toHaveLength(1);
   });
 });

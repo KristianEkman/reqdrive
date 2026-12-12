@@ -73,6 +73,8 @@ interface CreateItemDialogProps {
     parent?: string;
     description?: string;
     state?: ItemState;
+    assignee?: string;
+    branch?: string;
     acceptance_criteria?: string[];
   }) => Promise<void>;
 }
@@ -91,6 +93,7 @@ export function CreateItemDialog({
   const [title, setTitle] = useState('');
   const [parent, setParent] = useState(defaultParent ?? '');
   const [state, setState] = useState<ItemState>('Preparing');
+  const [assignee, setAssignee] = useState('');
   const [description, setDescription] = useState('');
   const [criteriaText, setCriteriaText] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -100,6 +103,7 @@ export function CreateItemDialog({
       setType(defaultType);
       setParent(defaultParent ?? '');
       setTitle('');
+      setAssignee('');
       setDescription('');
       setCriteriaText('');
       setState('Preparing');
@@ -125,6 +129,7 @@ export function CreateItemDialog({
         parent: type === 'epic' ? undefined : parent || undefined,
         description: description.trim() || undefined,
         state,
+        assignee: assignee.trim() || undefined,
         acceptance_criteria: criteria.length > 0 ? criteria : undefined,
       });
       ref.current?.close();
@@ -231,6 +236,19 @@ export function CreateItemDialog({
                   : 'e.g. Validate callback state token'
             }
             className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+            Assignee (optional)
+          </label>
+          <input
+            type="text"
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+            placeholder="e.g. alice"
+            className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
           />
         </div>
 

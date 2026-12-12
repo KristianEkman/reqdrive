@@ -6,16 +6,28 @@ import {
   CheckSquare,
   AlertCircle,
 } from 'lucide-react';
-import { BlockedMerge, ComputedItem, ItemType, PRInfo } from '../types';
-import { BlockedBadge, PrBadge, StateBadge, TypeBadge } from './Badges';
+import { BlockedMerge, ComputedItem, ItemType, PRInfo, PendingPrInfo } from '../types';
+import {
+  AssigneeBadge,
+  AssignMeButton,
+  BlockedBadge,
+  PendingPrBadge,
+  PrBadge,
+  StateBadge,
+  TypeBadge,
+} from './Badges';
 
 interface TreeViewProps {
   items: ComputedItem[];
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
   blockedMerges: BlockedMerge[];
+  currentUser?: string;
+  assigningIds: Set<string>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onAssignToMe: (id: string) => void;
   onCreateChild: (type: ItemType, parentId?: string) => void;
 }
 
@@ -23,9 +35,13 @@ export function TreeView({
   items,
   allItems,
   prs,
+  pendingPrs,
   blockedMerges,
+  currentUser,
+  assigningIds,
   selectedId,
   onSelect,
+  onAssignToMe,
   onCreateChild,
 }: TreeViewProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -132,9 +148,23 @@ export function TreeView({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <AssignMeButton
+            itemId={sub.id}
+            itemTitle={sub.title}
+            currentUser={currentUser}
+            assignee={sub.assignee}
+            busy={assigningIds.has(sub.id)}
+            onAssign={onAssignToMe}
+          />
+          <AssigneeBadge assignee={sub.assignee} />
           {sub.prs.map((url) => (
             <PrBadge key={url} url={url} info={prs[url]} />
           ))}
+          {(pendingPrs[sub.id.toUpperCase()] ?? [])
+            .filter((pr) => !sub.prs.includes(pr.url))
+            .map((pr) => (
+              <PendingPrBadge key={pr.url} pr={pr} />
+            ))}
           <BlockedBadge blockers={sub.unresolved_blockers} />
           {totalCrit > 0 && (
             <span
@@ -207,6 +237,7 @@ export function TreeView({
                 {feat.children_done_count}/{feat.children_count} done
               </span>
             )}
+            <AssigneeBadge assignee={feat.assignee} />
             <BlockedBadge blockers={feat.unresolved_blockers} />
             <StateBadge state={feat.effective_state} isOverride={feat.state_override} />
           </div>
@@ -284,6 +315,7 @@ export function TreeView({
                     </span>
                   </div>
                 )}
+                <AssigneeBadge assignee={epic.assignee} />
                 <StateBadge state={epic.effective_state} isOverride={epic.state_override} />
               </div>
             </div>
@@ -306,7 +338,7 @@ export function TreeView({
       {(orphanFeatures.length > 0 || orphanSubtasks.length > 0) && (
         <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-            Unassigned Items
+            Unparented Items
           </div>
           {orphanFeatures.map((f) => renderFeature(f, 0))}
           {orphanSubtasks.map((s) => renderSubtask(s, 0))}

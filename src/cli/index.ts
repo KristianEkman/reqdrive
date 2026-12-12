@@ -10,10 +10,15 @@ import {
   ITEM_TYPES,
   ItemState,
   ItemType,
+  MutationSyncResult,
   ReqDriveStore,
+  SYNC_MODES,
+  SyncConflictError,
+  SyncMode,
 } from '../core/index.js';
 import { GitHubClient } from '../github/client.js';
 import { AGENT_GUIDE_CONTENT } from './agent-guide.js';
+import { buildCiWorkflowContent, CI_WORKFLOW_RELATIVE_PATH } from './ci-workflow.js';
 import { startMcpServer } from '../mcp/server.js';
 import { startWebServer } from '../server/app.js';
 
@@ -28,16 +33,46 @@ program
   .command('init')
   .description('Initialize ReqDrive in the current repository')
   .option('--with-agent-guide', 'Also write requirements/REQDRIVE.md for AI agents')
-  .action(async (opts: { withAgentGuide?: boolean }) => {
-    const store = await ReqDriveStore.fromCwd();
-    await store.init();
-    console.log(`Initialized ReqDrive at ${store.requirementsRoot}`);
-    if (opts.withAgentGuide) {
-      const guidePath = path.join(store.requirementsRoot, 'REQDRIVE.md');
-      await fs.writeFile(guidePath, AGENT_GUIDE_CONTENT, 'utf8');
-      console.log(`Created AI agent guide at ${guidePath}`);
+  .option('--with-ci', 'Also scaffold .github/workflows/reqdrive-validate.yml for PR validation')
+  .option('--default-branch <branch>', 'Default branch for remote sync (default: main)')
+  .option(
+    '--sync-mode <mode>',
+    `Mutation sync mode (${SYNC_MODES.join('|')})`
+  )
+  .action(
+    async (opts: {
+      withAgentGuide?: boolean;
+      withCi?: boolean;
+      defaultBranch?: string;
+      syncMode?: string;
+    }) => {
+      if (opts.syncMode && !SYNC_MODES.includes(opts.syncMode as SyncMode)) {
+        fail(`Invalid sync mode "${opts.syncMode}". Must be one of: ${SYNC_MODES.join(', ')}`);
+      }
+      const store = await ReqDriveStore.fromCwd();
+      const overrides: { defaultBranch?: string; syncMode?: SyncMode } = {};
+      if (opts.defaultBranch) overrides.defaultBranch = opts.defaultBranch;
+      if (opts.syncMode) overrides.syncMode = opts.syncMode as SyncMode;
+      await store.init(Object.keys(overrides).length > 0 ? overrides : undefined);
+      console.log(`Initialized ReqDrive at ${store.requirementsRoot}`);
+      if (opts.withAgentGuide) {
+        const guidePath = path.join(store.requirementsRoot, 'REQDRIVE.md');
+        await fs.writeFile(guidePath, AGENT_GUIDE_CONTENT, 'utf8');
+        console.log(`Created AI agent guide at ${guidePath}`);
+      }
+      if (opts.withCi) {
+        const config = await store.loadConfig();
+        const workflowPath = path.join(store.repoRoot, CI_WORKFLOW_RELATIVE_PATH);
+        await fs.mkdir(path.dirname(workflowPath), { recursive: true });
+        await fs.writeFile(
+          workflowPath,
+          buildCiWorkflowContent(config.requirementsDir),
+          'utf8'
+        );
+        console.log(`Created GitHub Actions workflow at ${workflowPath}`);
+      }
     }
-  });
+  );
 
 program
   .command('ui')
@@ -73,6 +108,8 @@ program
   .option('-t, --type <type>', 'Filter by type (epic|feature|subtask)')
   .option('-s, --state <state>', 'Filter by effective state')
   .option('-p, --parent <id>', 'Filter by parent ID')
+  .option('-a, --assignee <name>', 'Filter by assignee')
+  .option('--unassigned', 'Show only unassigned items')
   .option('--ready', 'Show only unblocked Todo subtasks')
   .option('--json', 'Output JSON')
   .action(
@@ -80,24 +117,39 @@ program
       type?: string;
       state?: string;
       parent?: string;
+      assignee?: string;
+      unassigned?: boolean;
       ready?: boolean;
       json?: boolean;
     }) => {
       const store = await ReqDriveStore.fromCwd();
-      let items = opts.ready ? await store.getReadySubtasks() : await store.listItems();
+      let items = opts.ready
+        ? await store.getReadySubtasks({
+            assignee: opts.assignee,
+            unassigned: opts.unassigned,
+          })
+        : await store.listItems({
+            type: opts.type as ItemType | undefined,
+            state: opts.state as ItemState | undefined,
+            parent: opts.parent,
+            assignee: opts.assignee,
+            unassigned: opts.unassigned,
+          });
 
-      if (opts.type) {
-        items = items.filter((i) => i.type === opts.type);
-      }
-      if (opts.state) {
-        items = items.filter(
-          (i) => i.effective_state.toLowerCase() === opts.state!.toLowerCase()
-        );
-      }
-      if (opts.parent) {
-        items = items.filter(
-          (i) => i.parent?.toUpperCase() === opts.parent!.toUpperCase()
-        );
+      if (opts.ready) {
+        if (opts.type) {
+          items = items.filter((i) => i.type === opts.type);
+        }
+        if (opts.state) {
+          items = items.filter(
+            (i) => i.effective_state.toLowerCase() === opts.state!.toLowerCase()
+          );
+        }
+        if (opts.parent) {
+          items = items.filter(
+            (i) => i.parent?.toUpperCase() === opts.parent!.toUpperCase()
+          );
+        }
       }
 
       if (opts.json) {
@@ -138,6 +190,8 @@ program
       }`
     );
     if (item.parent) console.log(`Parent: ${item.parent}`);
+    if (item.assignee) console.log(`Assignee: ${item.assignee}`);
+    if (item.branch) console.log(`Branch: ${item.branch}`);
     console.log(`Order: ${item.order}`);
     if (item.blocked_by.length > 0) {
       console.log(
@@ -179,6 +233,8 @@ program
   .option('--description <text>', 'Description text')
   .option('--state <state>', 'Initial state', 'Preparing')
   .option('--order <number>', 'Sort order within parent')
+  .option('--assignee <name>', 'Assignee / owner')
+  .option('--branch <name>', 'Associated git branch')
   .option('--blocked-by <ids...>', 'IDs that block this item')
   .option('--criteria <items...>', 'Acceptance criteria items')
   .option('--json', 'Output JSON')
@@ -191,6 +247,8 @@ program
         description?: string;
         state: string;
         order?: string;
+        assignee?: string;
+        branch?: string;
         blockedBy?: string[];
         criteria?: string[];
         json?: boolean;
@@ -210,6 +268,8 @@ program
         description: opts.description,
         state: opts.state as ItemState,
         order: opts.order !== undefined ? Number(opts.order) : undefined,
+        assignee: opts.assignee,
+        branch: opts.branch,
         blocked_by: opts.blockedBy,
         acceptance_criteria: opts.criteria,
       });
@@ -218,6 +278,7 @@ program
         console.log(JSON.stringify(created, null, 2));
       } else {
         console.log(`Created ${created.id}: ${created.title} (${created.filePath})`);
+        printSyncResult(created.sync);
       }
     }
   );
@@ -229,6 +290,8 @@ program
   .option('--description <text>', 'New description')
   .option('--parent <id>', 'New parent ID')
   .option('--order <number>', 'New sort order')
+  .option('--assignee <name>', 'Set assignee (pass empty string to clear)')
+  .option('--branch <name>', 'Set git branch (pass empty string to clear)')
   .option('--blocked-by <ids...>', 'Replace blocked_by list (pass empty to clear)')
   .option('--json', 'Output JSON')
   .action(
@@ -239,6 +302,8 @@ program
         description?: string;
         parent?: string;
         order?: string;
+        assignee?: string;
+        branch?: string;
         blockedBy?: string[];
         json?: boolean;
       }
@@ -249,12 +314,61 @@ program
         description: opts.description,
         parent: opts.parent,
         order: opts.order !== undefined ? Number(opts.order) : undefined,
+        assignee: opts.assignee !== undefined ? opts.assignee || null : undefined,
+        branch: opts.branch !== undefined ? opts.branch || null : undefined,
         blocked_by: opts.blockedBy,
       });
       if (opts.json) {
         console.log(JSON.stringify(updated, null, 2));
       } else {
         console.log(`Updated ${updated.id}: ${updated.title}`);
+        printSyncResult(updated.sync);
+      }
+    }
+  );
+
+program
+  .command('assign <id> [assignee]')
+  .description('Assign an owner to an item (or --clear to unassign, --me for git user.name)')
+  .option('--clear', 'Clear the assignee (unassign)')
+  .option('--me', 'Assign to git config user.name')
+  .option('--branch <name>', 'Also set associated git branch')
+  .option('--json', 'Output JSON')
+  .action(
+    async (
+      id: string,
+      assignee: string | undefined,
+      opts: { clear?: boolean; me?: boolean; branch?: string; json?: boolean }
+    ) => {
+      const store = await ReqDriveStore.fromCwd();
+      let targetAssignee: string | null;
+      if (opts.clear) {
+        targetAssignee = null;
+      } else if (opts.me) {
+        const gitAuthor = await store.resolveDefaultAuthor('');
+        if (!gitAuthor) {
+          fail('Could not resolve git config user.name. Pass an explicit assignee.');
+        }
+        targetAssignee = gitAuthor;
+      } else if (assignee && assignee.trim()) {
+        targetAssignee = assignee.trim();
+      } else {
+        fail('Provide an assignee name, --me, or --clear to unassign.');
+      }
+
+      const updated = await store.assignItem(
+        id,
+        targetAssignee,
+        opts.branch !== undefined ? opts.branch || null : undefined
+      );
+      if (opts.json) {
+        console.log(JSON.stringify(updated, null, 2));
+      } else if (updated.assignee) {
+        console.log(`Assigned ${updated.id} -> ${updated.assignee}`);
+        printSyncResult(updated.sync);
+      } else {
+        console.log(`Unassigned ${updated.id}`);
+        printSyncResult(updated.sync);
       }
     }
   );
@@ -262,10 +376,16 @@ program
 program
   .command('delete <id>')
   .description('Delete an item (fails if it has children)')
-  .action(async (id: string) => {
+  .option('--json', 'Output JSON')
+  .action(async (id: string, opts: { json?: boolean }) => {
     const store = await ReqDriveStore.fromCwd();
-    await store.deleteItem(id);
-    console.log(`Deleted ${id}`);
+    const sync = await store.deleteItem(id);
+    if (opts.json) {
+      console.log(JSON.stringify({ deleted: id, ...(sync ? { sync } : {}) }, null, 2));
+    } else {
+      console.log(`Deleted ${id}`);
+      printSyncResult(sync);
+    }
   });
 
 program
@@ -273,7 +393,7 @@ program
   .description('Transition an item to a new state (enforces hard blocks)')
   .option('--force', 'Bypass hard block (requires --reason)')
   .option('--reason <text>', 'Audit reason when using --force')
-  .option('--by <author>', 'Author name for audit log', 'user')
+  .option('--by <author>', 'Author name for audit log (defaults to git config user.name)')
   .option('--json', 'Output JSON')
   .action(
     async (
@@ -295,6 +415,7 @@ program
           console.log(JSON.stringify(moved, null, 2));
         } else {
           console.log(`Moved ${moved.id} -> ${moved.effective_state}`);
+          printSyncResult(moved.sync);
         }
       } catch (err) {
         if (err instanceof HardBlockError) {
@@ -337,6 +458,7 @@ program
       console.log(JSON.stringify(updated, null, 2));
     } else {
       console.log(`Reset ${updated.id} to auto rollup (${updated.effective_state})`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -355,6 +477,7 @@ program
     } else {
       const c = updated.acceptance_criteria[idx];
       console.log(`${updated.id} [${c.checked ? 'x' : ' '}] ${c.text}`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -369,6 +492,7 @@ program
       console.log(JSON.stringify(updated, null, 2));
     } else {
       console.log(`Added criterion to ${updated.id}`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -377,12 +501,12 @@ program
   .description('Append a verification log entry to an item')
   .requiredOption('--note <text>', 'Verification evidence / notes')
   .option('--pr <pr>', 'PR reference (e.g. "PR #42")')
-  .option('--by <author>', 'Author or agent name', 'ai-agent')
+  .option('--by <author>', 'Author or agent name (defaults to git config user.name)')
   .option('--json', 'Output JSON')
   .action(
     async (
       id: string,
-      opts: { note: string; pr?: string; by: string; json?: boolean }
+      opts: { note: string; pr?: string; by?: string; json?: boolean }
     ) => {
       const store = await ReqDriveStore.fromCwd();
       const updated = await store.addVerificationEntry(id, {
@@ -394,6 +518,7 @@ program
         console.log(JSON.stringify(updated, null, 2));
       } else {
         console.log(`Logged verification entry on ${updated.id}`);
+        printSyncResult(updated.sync);
       }
     }
   );
@@ -409,6 +534,7 @@ program
       console.log(JSON.stringify(updated, null, 2));
     } else {
       console.log(`Linked ${url} to ${updated.id}`);
+      printSyncResult(updated.sync);
     }
   });
 
@@ -444,6 +570,38 @@ program
   });
 
 program
+  .command('renumber <old-id> <new-id>')
+  .description('Rename an item ID, its file, and update all parent and blocked_by references')
+  .option('--file <path>', 'Target file path when resolving a duplicate-ID collision')
+  .option('--json', 'Output JSON')
+  .action(
+    async (
+      oldId: string,
+      newId: string,
+      opts: { file?: string; json?: boolean }
+    ) => {
+      const store = await ReqDriveStore.fromCwd();
+      const result = await store.renumberItem(oldId, newId, {
+        filePath: opts.file,
+      });
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+        return;
+      }
+      console.log(`Renumbered ${result.oldId} -> ${result.newId}`);
+      console.log(`  File: ${result.oldFilePath} -> ${result.newFilePath}`);
+      if (result.skippedReferenceRewrite) {
+        console.log(
+          `  Note: Other item(s) still share ${result.oldId}; review parent/blocked_by references manually.`
+        );
+      } else if (result.updatedReferences.length > 0) {
+        console.log(`  Updated references in: ${result.updatedReferences.join(', ')}`);
+      }
+      printSyncResult(result.sync);
+    }
+  );
+
+program
   .command('validate')
   .description('Validate all requirement files for schema, parent, and dependency issues')
   .option('--json', 'Output JSON')
@@ -475,9 +633,29 @@ function printItemLine(item: ComputedItem) {
       ? ` BLOCKED(${item.unresolved_blockers.join(',')})`
       : '';
   const parent = item.parent ? ` (${item.parent})` : '';
+  const assignee = item.assignee ? ` @${item.assignee}` : '';
   console.log(
-    `${item.id.padEnd(9)} ${item.effective_state.padEnd(11)} ${item.title}${parent}${criteria}${blocked}`
+    `${item.id.padEnd(16)} ${item.effective_state.padEnd(11)} ${item.title}${parent}${assignee}${criteria}${blocked}`
   );
+}
+
+function printSyncResult(sync?: MutationSyncResult) {
+  if (!sync || sync.mode === 'local') return;
+  if (sync.noChanges) {
+    console.log(`Sync (${sync.mode}): no file changes to commit.`);
+    return;
+  }
+  if (sync.prUrl) {
+    const autoMergeNote =
+      sync.mode === 'pr-auto-merge'
+        ? sync.autoMergeEnabled
+          ? ' (auto-merge enabled)'
+          : ` (auto-merge not enabled: ${sync.autoMergeWarning ?? 'unknown reason'})`
+        : '';
+    console.log(`PR: ${sync.prUrl}${autoMergeNote}`);
+  } else if (sync.mode === 'direct-push' && sync.commitSha) {
+    console.log(`Pushed to ${sync.defaultBranch} (${sync.commitSha.slice(0, 7)})`);
+  }
 }
 
 function openBrowser(url: string) {
@@ -496,6 +674,10 @@ function fail(message: string): never {
 }
 
 program.parseAsync(process.argv).catch((err) => {
+  if (err instanceof SyncConflictError) {
+    console.error(`SYNC CONFLICT (${err.defaultBranch}): ${err.message}`);
+    process.exit(3);
+  }
   console.error(err instanceof Error ? err.message : String(err));
   process.exit(1);
 });

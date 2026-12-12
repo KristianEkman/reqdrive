@@ -10,9 +10,11 @@ import {
   AlertTriangle,
   Box,
   CheckSquare,
+  User,
+  UserPlus,
   XCircle,
 } from 'lucide-react';
-import { ItemState, ItemType, PRInfo } from '../types';
+import { ItemState, ItemType, PRInfo, PendingPrInfo } from '../types';
 
 const STATE_STYLES: Record<ItemState, string> = {
   Preparing: 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/25',
@@ -91,16 +93,58 @@ export function PrBadge({ url, info }: { url: string; info?: PRInfo }) {
       target="_blank"
       rel="noreferrer"
       onClick={(e) => e.stopPropagation()}
+      onDragStart={(e) => e.stopPropagation()}
       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium hover:underline ${style}`}
-      title={info?.title ? `${info.title} (${info.state})` : url}
+      title={
+        info?.title
+          ? `${info.title} (${info.state})${info.author ? ` — by @${info.author}` : ''}`
+          : url
+      }
     >
-      <Icon className="h-3 w-3" />
-      {label}
+      <Icon className="h-3 w-3" aria-hidden="true" />
+      <span>{label}</span>
+      {info?.author && <span className="opacity-80">@{info.author}</span>}
       {info?.checksStatus === 'PASSING' && (
-        <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+        <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden="true" />
       )}
-      {info?.checksStatus === 'FAILING' && <XCircle className="h-3 w-3 text-rose-500" />}
-      {info?.checksStatus === 'PENDING' && <Clock className="h-3 w-3 text-amber-500" />}
+      {info?.checksStatus === 'FAILING' && (
+        <XCircle className="h-3 w-3 text-rose-500" aria-hidden="true" />
+      )}
+      {info?.checksStatus === 'PENDING' && (
+        <Clock className="h-3 w-3 text-amber-500" aria-hidden="true" />
+      )}
+    </a>
+  );
+}
+
+export function PendingPrBadge({ pr }: { pr: PendingPrInfo }) {
+  const kindLabel = pr.action === 'assign' ? 'Claim PR' : 'Pending PR';
+  const ariaText = `${kindLabel} #${pr.number}${pr.author ? ` by @${pr.author}` : ''}: ${pr.title}`;
+  return (
+    <a
+      href={pr.url}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      onDragStart={(e) => e.stopPropagation()}
+      aria-label={ariaText}
+      title={`${pr.title}${pr.author ? ` — by @${pr.author}` : ''} (${pr.headRefName})`}
+      className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500 dark:text-amber-300"
+    >
+      <GitPullRequest className="h-3 w-3" aria-hidden="true" />
+      <span>
+        {kindLabel} #{pr.number}
+      </span>
+      {pr.author && <span className="opacity-85">by @{pr.author}</span>}
+      {pr.checksStatus === 'PASSING' && (
+        <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+      )}
+      {pr.checksStatus === 'FAILING' && (
+        <XCircle className="h-3 w-3 text-rose-500" aria-hidden="true" />
+      )}
+      {pr.checksStatus === 'PENDING' && (
+        <Clock className="h-3 w-3 text-amber-500" aria-hidden="true" />
+      )}
     </a>
   );
 }
@@ -115,5 +159,56 @@ export function BlockedBadge({ blockers }: { blockers: string[] }) {
       <AlertTriangle className="h-3 w-3" />
       Blocked ({blockers.length})
     </span>
+  );
+}
+
+export function AssigneeBadge({ assignee }: { assignee?: string }) {
+  if (!assignee) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1 rounded-full border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300"
+      title={`Assigned to ${assignee}`}
+    >
+      <User className="h-3 w-3" aria-hidden="true" />
+      {assignee}
+    </span>
+  );
+}
+
+export function AssignMeButton({
+  itemId,
+  itemTitle,
+  currentUser,
+  assignee,
+  busy,
+  onAssign,
+}: {
+  itemId: string;
+  itemTitle: string;
+  currentUser?: string;
+  assignee?: string;
+  busy?: boolean;
+  onAssign: (id: string) => void;
+}) {
+  const normalizedUser = currentUser?.trim();
+  if (!normalizedUser) return null;
+  if (assignee?.trim().toLowerCase() === normalizedUser.toLowerCase()) return null;
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={(e) => {
+        e.stopPropagation();
+        onAssign(itemId);
+      }}
+      onDragStart={(e) => e.stopPropagation()}
+      aria-label={`Assign me to ${itemId}: ${itemTitle}`}
+      title={`Assign ${itemId} to ${normalizedUser}`}
+      className="inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border border-blue-500/30 bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-700 transition-[background-color,border-color,transform] hover:border-blue-500/50 hover:bg-blue-500/20 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500 disabled:cursor-wait disabled:opacity-60 dark:text-blue-300"
+    >
+      <UserPlus className="h-3 w-3" aria-hidden="true" />
+      {busy ? 'Assigning…' : 'Assign me'}
+    </button>
   );
 }

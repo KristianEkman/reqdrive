@@ -1,12 +1,12 @@
 ---
-id: SUB-004
+id: SUB-1-1-4
 type: subtask
 title: GitHub PR integration & merge sync
-parent: FEAT-001
+parent: FEAT-1-1
 state: Done
 order: 40
 created_at: 2026-12-12T01:54:38.038Z
-updated_at: 2026-12-12T01:54:49.023Z
+updated_at: 2026-12-12T04:48:13.192Z
 ---
 
 ## Description

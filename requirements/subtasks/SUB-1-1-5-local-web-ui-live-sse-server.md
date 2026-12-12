@@ -1,12 +1,12 @@
 ---
-id: SUB-005
+id: SUB-1-1-5
 type: subtask
 title: Local web UI & live SSE server
-parent: FEAT-001
+parent: FEAT-1-1
 state: Done
 order: 50
 created_at: 2026-12-12T01:54:38.200Z
-updated_at: 2026-12-12T01:54:49.791Z
+updated_at: 2026-12-12T04:48:13.370Z
 ---
 
 ## Description

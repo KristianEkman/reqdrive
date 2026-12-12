@@ -33,8 +33,10 @@ export function App() {
   const [search, setSearch] = useState('');
   const [epicFilter, setEpicFilter] = useState('');
   const [stateFilter, setStateFilter] = useState<ItemState | ''>('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
   const [readyOnly, setReadyOnly] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [assigningIds, setAssigningIds] = useState<Set<string>>(() => new Set());
 
   const [createModal, setCreateModal] = useState<{
     open: boolean;
@@ -85,6 +87,10 @@ export function App() {
     try {
       const res = await api.syncGitHub();
       await loadState();
+      const pendingCount = Object.values(res.pendingPrs ?? {}).reduce(
+        (sum, list) => sum + list.length,
+        0
+      );
       if (res.autoTransitioned.length > 0) {
         showToast(
           `Synced GitHub — moved ${res.autoTransitioned.map((t) => t.id).join(', ')} to Done`
@@ -94,6 +100,8 @@ export function App() {
           `Synced GitHub — ${res.blockedMerges.length} merged PR(s) still need verification`,
           'error'
         );
+      } else if (pendingCount > 0) {
+        showToast(`GitHub PR statuses updated (${pendingCount} pending PR${pendingCount === 1 ? '' : 's'})`);
       } else {
         showToast('GitHub PR statuses updated');
       }
@@ -136,10 +144,47 @@ export function App() {
     }
   };
 
+  const handleAssignToMe = useCallback(
+    async (id: string) => {
+      const currentUser = state?.currentUser?.trim();
+      if (!currentUser) return;
+      setAssigningIds((prev) => {
+        if (prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      try {
+        await api.updateItem(id, { assignee: currentUser });
+        await loadState();
+        showToast(`Assigned ${id} to ${currentUser}`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err), 'error');
+      } finally {
+        setAssigningIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [state?.currentUser, loadState, showToast]
+  );
+
   const allItems = state?.items ?? [];
   const epics = useMemo(() => allItems.filter((i) => i.type === 'epic'), [allItems]);
+  const assignees = useMemo(() => {
+    const names = new Set<string>();
+    for (const item of allItems) {
+      if (item.assignee) names.add(item.assignee);
+    }
+    if (state?.currentUser) {
+      names.add(state.currentUser);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [allItems, state?.currentUser]);
 
-  // Filter items according to search, epic, state, and ready-only toggles
+  // Filter items according to search, epic, state, assignee, and ready-only toggles
   const filteredItems = useMemo(() => {
     const byId = new Map(allItems.map((i) => [i.id, i]));
     const belongsToEpic = (id: string, targetEpicId: string): boolean => {
@@ -154,6 +199,11 @@ export function App() {
     return allItems.filter((item) => {
       if (epicFilter && !belongsToEpic(item.id, epicFilter)) return false;
       if (stateFilter && item.effective_state !== stateFilter) return false;
+      if (assigneeFilter === '__unassigned__') {
+        if (item.assignee) return false;
+      } else if (assigneeFilter) {
+        if (item.assignee?.toLowerCase() !== assigneeFilter.toLowerCase()) return false;
+      }
       if (readyOnly) {
         if (
           item.type !== 'subtask' ||
@@ -164,12 +214,12 @@ export function App() {
         }
       }
       if (q) {
-        const hay = `${item.id} ${item.title} ${item.description}`.toLowerCase();
+        const hay = `${item.id} ${item.title} ${item.description} ${item.assignee ?? ''} ${item.branch ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [allItems, epicFilter, stateFilter, readyOnly, search]);
+  }, [allItems, epicFilter, stateFilter, assigneeFilter, readyOnly, search]);
 
   const boardItems = useMemo(() => {
     if (boardLevel === 'all') return filteredItems;
@@ -184,7 +234,11 @@ export function App() {
   const errorCount = (state?.issues ?? []).filter((i) => i.level === 'error').length;
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div
+      className={`flex min-h-dvh flex-col ${
+        view === 'board' ? 'xl:h-dvh xl:overflow-hidden' : ''
+      }`}
+    >
       {/* Top Bar */}
       <header className="sticky top-0 z-20 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -305,6 +359,22 @@ export function App() {
             ))}
           </select>
 
+          <select
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            aria-label="Filter by assignee"
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1 text-xs"
+          >
+            <option value="">All Assignees</option>
+            <option value="__unassigned__">Unassigned</option>
+            {assignees.map((name) => (
+              <option key={name} value={name}>
+                {name}
+                {state?.currentUser === name ? ' (me)' : ''}
+              </option>
+            ))}
+          </select>
+
           {view === 'board' && (
             <select
               value={boardLevel}
@@ -332,7 +402,11 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+      <main
+        className={`mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 ${
+          view === 'board' ? 'xl:flex xl:min-h-0 xl:flex-col xl:overflow-hidden' : ''
+        }`}
+      >
         {loading ? (
           <div className="py-20 text-center text-sm text-[var(--text-muted)]">
             Loading requirements...
@@ -342,9 +416,13 @@ export function App() {
             items={filteredItems}
             allItems={allItems}
             prs={state?.prs ?? {}}
+            pendingPrs={state?.pendingPrs ?? {}}
             blockedMerges={state?.blockedMerges ?? []}
+            currentUser={state?.currentUser}
+            assigningIds={assigningIds}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onAssignToMe={(id) => void handleAssignToMe(id)}
             onCreateChild={(type, parent) =>
               setCreateModal({ open: true, type, parent })
             }
@@ -354,9 +432,13 @@ export function App() {
             items={boardItems}
             allItems={allItems}
             prs={state?.prs ?? {}}
+            pendingPrs={state?.pendingPrs ?? {}}
             blockedMerges={state?.blockedMerges ?? []}
+            currentUser={state?.currentUser}
+            assigningIds={assigningIds}
             selectedId={selectedId}
             onSelect={setSelectedId}
+            onAssignToMe={(id) => void handleAssignToMe(id)}
             onMove={(id, target) => void handleMove(id, target)}
           />
         )}
@@ -368,6 +450,8 @@ export function App() {
           item={selectedItem}
           allItems={allItems}
           prs={state?.prs ?? {}}
+          pendingPrs={state?.pendingPrs ?? {}}
+          currentUser={state?.currentUser}
           onClose={() => setSelectedId(null)}
           onMove={handleMove}
           onRefresh={loadState}

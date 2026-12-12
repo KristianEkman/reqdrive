@@ -1,15 +1,19 @@
 import { useState } from 'react';
 import { CheckSquare, AlertCircle } from 'lucide-react';
-import { BlockedMerge, ComputedItem, ITEM_STATES, ItemState, PRInfo } from '../types';
-import { BlockedBadge, PrBadge, TypeBadge } from './Badges';
+import { BlockedMerge, ComputedItem, ITEM_STATES, ItemState, PRInfo, PendingPrInfo } from '../types';
+import { AssigneeBadge, AssignMeButton, BlockedBadge, PendingPrBadge, PrBadge, TypeBadge } from './Badges';
 
 interface KanbanBoardProps {
   items: ComputedItem[];
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
   blockedMerges: BlockedMerge[];
+  currentUser?: string;
+  assigningIds: Set<string>;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onAssignToMe: (id: string) => void;
   onMove: (id: string, targetState: ItemState) => void;
 }
 
@@ -24,9 +28,13 @@ export function KanbanBoard({
   items,
   allItems,
   prs,
+  pendingPrs,
   blockedMerges,
+  currentUser,
+  assigningIds,
   selectedId,
   onSelect,
+  onAssignToMe,
   onMove,
 }: KanbanBoardProps) {
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -36,7 +44,7 @@ export function KanbanBoard({
   const blockedMergeById = new Map(blockedMerges.map((b) => [b.id, b]));
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:min-h-0 xl:flex-1 xl:grid-cols-4 xl:grid-rows-1">
       {ITEM_STATES.map((state) => {
         const colItems = items.filter((i) => i.effective_state === state);
         const isOver = dragOverState === state;
@@ -61,18 +69,18 @@ export function KanbanBoard({
                 }
               }
             }}
-            className={`flex min-h-[28rem] flex-col rounded-xl border border-t-4 border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 transition-colors ${
+            className={`flex min-h-[18rem] max-h-[70dvh] flex-col rounded-xl border border-t-4 border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 transition-colors xl:min-h-0 xl:max-h-none xl:h-full ${
               COLUMN_ACCENT[state]
             } ${isOver ? 'ring-2 ring-blue-500/60 bg-blue-500/5' : ''}`}
           >
-            <div className="mb-3 flex items-center justify-between px-1">
+            <div className="mb-3 flex shrink-0 items-center justify-between px-1">
               <h2 className="text-sm font-semibold">{state}</h2>
               <span className="rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]">
                 {colItems.length}
               </span>
             </div>
 
-            <div className="flex flex-1 flex-col gap-2.5">
+            <div className="kanban-column-scroll flex min-h-0 flex-1 flex-col gap-2.5 px-0.5 py-0.5 pr-1">
               {colItems.map((item) => {
                 const parent = item.parent ? byId.get(item.parent) : undefined;
                 const isSelected = selectedId === item.id;
@@ -115,6 +123,17 @@ export function KanbanBoard({
                     )}
 
                     <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      {item.type === 'subtask' && (
+                        <AssignMeButton
+                          itemId={item.id}
+                          itemTitle={item.title}
+                          currentUser={currentUser}
+                          assignee={item.assignee}
+                          busy={assigningIds.has(item.id)}
+                          onAssign={onAssignToMe}
+                        />
+                      )}
+                      <AssigneeBadge assignee={item.assignee} />
                       {totalCrit > 0 && (
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -133,6 +152,12 @@ export function KanbanBoard({
                       {item.prs.map((url) => (
                         <PrBadge key={url} url={url} info={prs[url]} />
                       ))}
+
+                      {(pendingPrs[item.id.toUpperCase()] ?? [])
+                        .filter((pr) => !item.prs.includes(pr.url))
+                        .map((pr) => (
+                          <PendingPrBadge key={pr.url} pr={pr} />
+                        ))}
 
                       {mergeWarning && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">

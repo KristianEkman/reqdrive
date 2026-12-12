@@ -9,13 +9,13 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
-  ShieldAlert,
 } from 'lucide-react';
 import {
   ComputedItem,
   ITEM_STATES,
   ItemState,
   PRInfo,
+  PendingPrInfo,
 } from '../types';
 import { api } from '../api';
 import { StateBadge, TypeBadge } from './Badges';
@@ -24,6 +24,8 @@ interface DetailDrawerProps {
   item: ComputedItem;
   allItems: ComputedItem[];
   prs: Record<string, PRInfo>;
+  pendingPrs: Record<string, PendingPrInfo[]>;
+  currentUser?: string;
   onClose: () => void;
   onMove: (id: string, targetState: ItemState) => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -35,6 +37,8 @@ export function DetailDrawer({
   item,
   allItems,
   prs,
+  pendingPrs,
+  currentUser,
   onClose,
   onMove,
   onRefresh,
@@ -44,6 +48,8 @@ export function DetailDrawer({
   const [title, setTitle] = useState(item.title);
   const [description, setDescription] = useState(item.description);
   const [order, setOrder] = useState(String(item.order));
+  const [assignee, setAssignee] = useState(item.assignee ?? '');
+  const [branch, setBranch] = useState(item.branch ?? '');
   const [newCriterion, setNewCriterion] = useState('');
   const [newPrUrl, setNewPrUrl] = useState('');
   const [newBlocker, setNewBlocker] = useState('');
@@ -55,7 +61,9 @@ export function DetailDrawer({
     setTitle(item.title);
     setDescription(item.description);
     setOrder(String(item.order));
-  }, [item.id, item.title, item.description, item.order]);
+    setAssignee(item.assignee ?? '');
+    setBranch(item.branch ?? '');
+  }, [item.id, item.title, item.description, item.order, item.assignee, item.branch]);
 
   const byId = new Map(allItems.map((i) => [i.id, i]));
   const parentOptions = allItems.filter((candidate) => {
@@ -76,6 +84,8 @@ export function DetailDrawer({
         title: title.trim(),
         description,
         order: Number(order) || 0,
+        assignee: assignee.trim() || null,
+        branch: branch.trim() || null,
       });
       await onRefresh();
       onToast(`Saved ${item.id}`);
@@ -179,7 +189,6 @@ export function DetailDrawer({
     if (!verifyNote.trim()) return;
     try {
       await api.addVerification(item.id, {
-        author: 'user',
         pr: verifyPr.trim() || undefined,
         body: verifyNote.trim(),
       });
@@ -219,7 +228,9 @@ export function DetailDrawer({
   const isDirty =
     title !== item.title ||
     description !== item.description ||
-    String(item.order) !== order;
+    String(item.order) !== order ||
+    assignee.trim() !== (item.assignee ?? '') ||
+    branch.trim() !== (item.branch ?? '');
 
   return (
     <aside className="fixed inset-y-0 right-0 z-30 flex w-full max-w-xl flex-col border-l border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl">
@@ -339,6 +350,45 @@ export function DetailDrawer({
           </div>
         </div>
 
+        {/* Ownership: Assignee & Branch */}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-medium text-[var(--text-muted)]">
+                Assignee
+              </label>
+              {currentUser && assignee.trim() !== currentUser && (
+                <button
+                  type="button"
+                  onClick={() => setAssignee(currentUser)}
+                  className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  Assign to me
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              value={assignee}
+              onChange={(e) => setAssignee(e.target.value)}
+              placeholder={currentUser ? `e.g. ${currentUser}` : 'Unassigned'}
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              Branch
+            </label>
+            <input
+              type="text"
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              placeholder="e.g. feat/sub-1-2-2"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 font-mono text-sm focus:border-blue-500 focus:outline-none"
+            />
+          </div>
+        </div>
+
         {/* Description */}
         <div>
           <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
@@ -373,8 +423,7 @@ export function DetailDrawer({
               {item.acceptance_criteria.length})
             </h3>
             {item.type === 'subtask' && item.unchecked_criteria_count > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400">
-                <ShieldAlert className="h-3 w-3" />
+              <span className="text-[11px] text-[var(--text-secondary)]">
                 Hard-blocks Done
               </span>
             )}
@@ -499,6 +548,40 @@ export function DetailDrawer({
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
             GitHub Pull Requests
           </h3>
+          {((pendingPrs[item.id.toUpperCase()] ?? []).filter((p) => !item.prs.includes(p.url))).length > 0 && (
+            <div className="mb-2 space-y-2">
+              {(pendingPrs[item.id.toUpperCase()] ?? [])
+                .filter((p) => !item.prs.includes(p.url))
+                .map((pr) => (
+                  <div
+                    key={pr.url}
+                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5"
+                  >
+                    <a
+                      href={pr.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-800 hover:underline dark:text-amber-300"
+                    >
+                      <GitPullRequest className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        #{pr.number} {pr.title}
+                      </span>
+                      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    </a>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-amber-800/80 dark:text-amber-300/80">
+                      <span className="font-semibold">
+                        {pr.action === 'assign' ? 'Pending claim PR' : 'Pending PR'}
+                      </span>
+                      {pr.author && <span>by @{pr.author}</span>}
+                      {pr.checksStatus && pr.checksStatus !== 'NONE' && (
+                        <span>CI: {pr.checksStatus}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
           {item.prs.length > 0 && (
             <div className="mb-2 space-y-2">
               {item.prs.map((url) => {
@@ -526,6 +609,7 @@ export function DetailDrawer({
                       {info && (
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
                           <span className="font-semibold">{info.state}</span>
+                          {info.author && <span>by @{info.author}</span>}
                           {info.isDraft && <span>Draft</span>}
                           {info.checksStatus && info.checksStatus !== 'NONE' && (
                             <span className="inline-flex items-center gap-1">
